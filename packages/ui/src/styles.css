@@ -186,7 +186,6 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
   padding: 1rem .85rem;
   color: var(--rail-text);
   background: var(--rail);
-  --brand-cutout: var(--rail);
 }
 .brand {
   display: flex;
@@ -199,11 +198,10 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
   line-height: 1.02;
 }
 .brand small { display: block; margin-top: .28rem; font: 650 .57rem / 1.3 var(--font-mono); letter-spacing: .15em; }
-.brand-mark { width: 2.32rem; flex: 0 0 auto; color: #d1eac6; }
+.brand-mark { width: 2.32rem; height: auto; flex: 0 0 auto; }
 .brand-rail { padding: .38rem .45rem 1.02rem; border-bottom: 1px solid var(--rail-border); }
 .brand-rail small, .app-sidebar .eyebrow { color: var(--rail-muted); }
-.brand-gate { --brand-cutout: var(--surface); margin-bottom: .85rem; }
-.brand-gate .brand-mark { color: var(--accent); }
+.brand-gate { margin-bottom: .85rem; }
 .daemon-rail, .workspace-nav { display: grid; gap: .22rem; }
 .daemon-rail > .eyebrow, .workspace-nav > .eyebrow { padding: 0 .55rem .28rem; }
 .daemon-rail > .eyebrow { justify-content: space-between; }

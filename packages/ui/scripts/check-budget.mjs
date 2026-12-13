@@ -28,7 +28,10 @@ const entries = Object.keys(manifest).filter((key) => manifest[key].isEntry);
 const entry = await staticJavaScript(entries);
 const approval = await staticJavaScript([...entries, "src/workspaces/approvals/Approvals.tsx"]);
 const activity = await staticJavaScript([...entries, "src/workspaces/runs/Runs.tsx"]);
-const total = await size(files.filter((file) => file.endsWith(".br")).map((file) => join("dist", file)));
+// Already-compressed images ship as-is if Vite emits no Brotli sidecar.
+const total = await size(files.filter((file) =>
+  file.endsWith(".br") || (file.endsWith(".webp") && !files.includes(`${file}.br`))
+).map((file) => join("dist", file)));
 const budgets = [
   ["Initial JavaScript (gzip)", entry, 140_000],
   ["Shell and approval inbox (gzip)", approval, 140_000],
