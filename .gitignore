@@ -1,0 +1,10 @@
+node_modules/
+dist/
+target/
+coverage/
+*.tsbuildinfo
+*.log
+.env*
+crates/feno-desktop/gen/
+playwright-report/
+test-results/
