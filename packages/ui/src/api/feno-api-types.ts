@@ -282,12 +282,17 @@ export type TrustLevel = "trusted" | "quarantined" | "rejected";
 
 export type UiApprovalDecisionRequest = { approved: boolean, note?: string, };
 
+/**
+ * A UI preview can contain model deltas or Croft process output.
+ */
+export type UiDeltaKind = "reasoning" | "text" | "tool_call" | "stdout" | "stderr";
+
 export type UiEventsQuery = { after_seq?: number, };
 
 /**
  * UI transport representation. In HTTP SSE, `type` is sent in the `event:`
  * field, `data` is sent in the JSON `data:` field, and `id:` is the sequence.
  */
-export type UiSseEvent = { "type": "run.created", "data": RunStateChange } | { "type": "run.updated", "data": RunStateChange } | { "type": "run.finished", "data": RunStateChange } | { "type": "run.step_started", "data": { run_id: string, agent_id: string, step_seq: number, kind: string, created_at: number, } } | { "type": "run.step_delta", "data": { run_id: string, agent_id: string, step_seq: number, kind: DeltaKind | "stdout" | "stderr", delta: string, } } | { "type": "run.step_completed", "data": { run_id: string, agent_id: string, step: RunStepDto, prompt_tokens: number, cached_tokens: number, completion_tokens: number, } } | { "type": "approval.created", "data": ApprovalChange } | { "type": "approval.decided", "data": ApprovalChange } | { "type": "routine.updated", "data": { routine_id: string, agent_id: string, } } | { "type": "routine.batch_staged", "data": { routine_id: string, agent_id: string, batch_id: string, } } | { "type": "plugin.health_changed", "data": { id: string, connected: boolean, tools_count: number, schema_tokens: number, events_supported: boolean, last_error: string | null, } } | { "type": "memory.quarantined", "data": { agent_id: string | null, memory_id: string, } } | { "type": "resync_required", "data": Record<string, never> };
+export type UiSseEvent = { "type": "run.created", "data": RunStateChange } | { "type": "run.updated", "data": RunStateChange } | { "type": "run.finished", "data": RunStateChange } | { "type": "run.step_started", "data": { run_id: string, agent_id: string, step_seq: number, kind: string, created_at: number, } } | { "type": "run.step_delta", "data": { run_id: string, agent_id: string, step_seq: number, kind: UiDeltaKind, delta: string, } } | { "type": "run.step_completed", "data": { run_id: string, agent_id: string, step: RunStepDto, prompt_tokens: number, cached_tokens: number, completion_tokens: number, } } | { "type": "approval.created", "data": ApprovalChange } | { "type": "approval.decided", "data": ApprovalChange } | { "type": "routine.updated", "data": { routine_id: string, agent_id: string, } } | { "type": "routine.batch_staged", "data": { routine_id: string, agent_id: string, batch_id: string, } } | { "type": "plugin.health_changed", "data": { id: string, connected: boolean, tools_count: number, schema_tokens: number, events_supported: boolean, last_error: string | null, } } | { "type": "memory.quarantined", "data": { agent_id: string | null, memory_id: string, } } | { "type": "resync_required", "data": Record<string, never> };
 
 export type WriteSecretRequest = { value: string, } | string;
