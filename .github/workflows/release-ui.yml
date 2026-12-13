@@ -1,0 +1,97 @@
+name: UI and desktop
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*.*.*']
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @fenocroft/ui exec tsc --noEmit
+      - run: pnpm --filter @fenocroft/ui exec vitest run
+      - run: pnpm --filter @fenocroft/ui build
+      - run: |
+          mkdir release
+          tar -C packages/ui/dist --zstd -cf release/feno-ui-dist.tar.zst .
+          cp packages/ui/src/api/feno-api-types.ts release/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: release/
+          if-no-files-found: error
+
+  desktop:
+    needs: web
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v4
+        with:
+          name: web
+      - run: |
+          mkdir -p packages/ui/dist
+          zstd -dc feno-ui-dist.tar.zst | tar -xf - -C packages/ui/dist
+      - if: runner.os == 'macOS'
+        run: |
+          rustup target add aarch64-apple-darwin
+          cargo check --locked -p feno-desktop --features custom-protocol --target aarch64-apple-darwin
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libdbus-1-dev libxdo-dev desktop-file-utils
+          case "$(uname -m)" in
+            x86_64) arch=x86_64; digest=940f0c3ba8e2c9cc5669026a1c0c20453403b9c32ea4c66fd25426bcbe605a84 ;;
+            aarch64) arch=arm64; digest=1a3c292707a49acf71a0051a5e3a25aa99f75f11b6433a23c768950df0ef1f9a ;;
+            *) exit 1 ;;
+          esac
+          curl -fsSL --retry 3 "https://github.com/goreleaser/nfpm/releases/download/v2.45.0/nfpm_2.45.0_Linux_$arch.tar.gz" -o nfpm.tar.gz
+          echo "$digest  nfpm.tar.gz" | sha256sum -c -
+          tar -xzf nfpm.tar.gz -C "$RUNNER_TEMP" nfpm
+          export PATH="$RUNNER_TEMP:$PATH"
+          cargo test --locked -p feno-desktop --features custom-protocol --release
+          cargo build --locked -p feno-desktop --features custom-protocol --release
+          bash packaging/package.sh
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: packages-${{ matrix.runner }}
+          path: target/packages/
+          if-no-files-found: error
+
+  publish:
+    if: github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')
+    needs: desktop
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd release
+          sha256sum feno-* > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --verify-tag --generate-notes ./*
+      - name: Request signed APT and RPM refresh
+        env:
+          GH_TOKEN: ${{ secrets.FENOCROFT_PAGES_DISPATCH_TOKEN }}
+        run: gh api repos/fenocroft/fenocroft.github.io/dispatches -f event_type=release-published

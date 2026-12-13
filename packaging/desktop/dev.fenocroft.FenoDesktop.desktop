@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=FenoCroft
+Comment=Inspect runs and review agent approvals across daemons
+Exec=feno-desktop %u
+Icon=dev.fenocroft.FenoDesktop
+Terminal=false
+Categories=Development;
+MimeType=x-scheme-handler/feno;
+StartupNotify=true

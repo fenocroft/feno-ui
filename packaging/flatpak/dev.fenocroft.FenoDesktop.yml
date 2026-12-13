@@ -1,0 +1,29 @@
+app-id: dev.fenocroft.FenoDesktop
+runtime: org.gnome.Platform
+runtime-version: '49'
+sdk: org.gnome.Sdk
+command: feno-desktop
+finish-args:
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  - --share=network
+  - --device=dri
+  - --filesystem=xdg-run/feno:ro
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.freedesktop.secrets
+  - --talk-name=org.kde.StatusNotifierWatcher
+modules:
+  - name: feno-desktop
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 feno-desktop /app/bin/feno-desktop
+      - install -Dm644 dev.fenocroft.FenoDesktop.desktop /app/share/applications/dev.fenocroft.FenoDesktop.desktop
+      - install -Dm644 dev.fenocroft.FenoDesktop.svg /app/share/icons/hicolor/scalable/apps/dev.fenocroft.FenoDesktop.svg
+    sources:
+      - type: file
+        path: ../../target/release/feno-desktop
+      - type: file
+        path: ../desktop/dev.fenocroft.FenoDesktop.desktop
+      - type: file
+        path: ../desktop/dev.fenocroft.FenoDesktop.svg
