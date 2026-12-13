@@ -43,7 +43,7 @@ type Row = (u64, &'static str, Value);
 #[derive(Clone)]
 struct Daemon {
     name: &'static str,
-    hash: Option<String>,
+    hash: Arc<Mutex<Option<String>>>,
     state: Arc<Mutex<DaemonState>>,
     events: broadcast::Sender<Row>,
     stream_version: watch::Sender<u64>,
@@ -58,20 +58,26 @@ struct DaemonState {
 
 impl Daemon {
     fn new(name: &'static str, token: Option<&str>) -> Self {
-        let hash = token.map(|token| {
-            let salt = SaltString::encode_b64(b"wp25-fixture-salt").unwrap();
-            Argon2::default()
-                .hash_password(token.as_bytes(), &salt)
-                .unwrap()
-                .to_string()
-        });
-        Self {
+        let daemon = Self {
             name,
-            hash,
+            hash: Arc::default(),
             state: Arc::default(),
             events: broadcast::channel(16).0,
             stream_version: watch::channel(0).0,
+        };
+        if let Some(token) = token {
+            daemon.set_token(token);
         }
+        daemon
+    }
+
+    fn set_token(&self, token: &str) {
+        let salt = SaltString::encode_b64(b"wp25-fixture-salt").unwrap();
+        let hash = Argon2::default()
+            .hash_password(token.as_bytes(), &salt)
+            .unwrap()
+            .to_string();
+        *self.hash.lock().unwrap() = Some(hash);
     }
 
     fn router(&self) -> Router {
@@ -119,7 +125,8 @@ async fn authorize(
     request: Request,
     next: Next,
 ) -> Result<Response, StatusCode> {
-    if let Some(phc) = daemon.hash {
+    let hash = daemon.hash.lock().unwrap().clone();
+    if let Some(phc) = hash {
         let token = request
             .headers()
             .get(header::AUTHORIZATION)
@@ -146,7 +153,7 @@ async fn info(State(daemon): State<Daemon>) -> Json<Value> {
     Json(json!({
         "instance_id": daemon.name, "hostname": daemon.name, "version": "fixture",
         "os": "linux", "arch": "fixture", "uptime_ms": 1,
-        "caller_role": if daemon.hash.is_some() { "approver" } else { "admin" },
+        "caller_role": if daemon.hash.lock().unwrap().is_some() { "approver" } else { "admin" },
         "active_runs_count": pending, "pending_approvals_count": pending,
         "token_budgets_per_agent": {},
     }))
@@ -525,6 +532,134 @@ async fn profiles_exclude_secrets_from_ipc_test() {
     hub.remove("https").await.unwrap();
     assert!(store.get("https").is_err());
     assert!(!fs::read_to_string(path).unwrap().contains("secure-daemon"));
+    hub.shutdown().await;
+}
+
+#[tokio::test]
+async fn reauthenticate_after_401_keeps_profile_and_resumes_existing_subscription() {
+    const REPLACEMENT: &str = "feno_pat_01J_ROTATED";
+    let tmp = tempfile::tempdir().unwrap();
+    let ca = tmp.path().join("daemon-ca.pem");
+    let daemon = Daemon::new("rotate-token-daemon", Some(TOKEN));
+    let (_server, base_url) = serve_tls(&daemon, &ca);
+    let store = Arc::new(TestKeyring::default());
+    let path = tmp.path().join("profiles.toml");
+    let hub = Hub::open(path.clone(), store.clone()).unwrap();
+    let spec = profile(
+        "remote",
+        Transport::Https {
+            base_url,
+            ca_path: Some(ca),
+        },
+    );
+    hub.add(spec, Some(Secret::new(TOKEN.into())))
+        .await
+        .unwrap();
+    let original_config = fs::read_to_string(&path).unwrap();
+    let mut sub = hub.subscribe("remote", None).unwrap();
+    summary_when(&hub, "remote", |summary| {
+        summary.status == Status::Connected
+    })
+    .await;
+    daemon.gate(true);
+    assert_eq!(
+        read_event(&mut sub, "remote", "approval.created").await.0,
+        1
+    );
+
+    let target = hub.begin_reauthentication("remote").unwrap();
+    let error = hub
+        .reauthenticate(target, Secret::new("incorrect".into()))
+        .await
+        .unwrap_err();
+    assert_eq!(error.status, Some(401));
+    assert_eq!(store.get("remote").unwrap().as_str(), TOKEN);
+    assert!(
+        hub.request("remote", "GET", "/v1/daemon/info", None)
+            .await
+            .is_ok()
+    );
+
+    daemon.set_token(REPLACEMENT);
+    let error = hub
+        .request("remote", "GET", "/v1/daemon/info", None)
+        .await
+        .unwrap_err();
+    assert_eq!(error.status, Some(401));
+    summary_when(&hub, "remote", |summary| {
+        summary.status == Status::AuthRequired
+    })
+    .await;
+    daemon.gate(false);
+
+    let target = hub.begin_reauthentication("remote").unwrap();
+    assert_eq!(target.label(), "remote");
+    let updated = hub
+        .reauthenticate(target, Secret::new(REPLACEMENT.into()))
+        .await
+        .unwrap();
+    assert_eq!(updated.id, "remote");
+    assert_eq!(store.get("remote").unwrap().as_str(), REPLACEMENT);
+    assert_eq!(fs::read_to_string(&path).unwrap(), original_config);
+    assert_eq!(
+        read_event(&mut sub, "remote", "approval.decided").await.0,
+        2
+    );
+    assert!(daemon.state.lock().unwrap().cursors.contains(&Some(1)));
+    let echo = hub
+        .request("remote", "GET", "/v1/echo", None)
+        .await
+        .unwrap();
+    assert_eq!(echo["echo"], "Bearer [redacted]");
+    assert!(
+        !serde_json::to_string(&hub.list())
+            .unwrap()
+            .contains(REPLACEMENT)
+    );
+    hub.shutdown().await;
+}
+
+#[tokio::test]
+async fn reauthenticate_recovers_an_existing_profile_with_no_keyring_entry() {
+    let tmp = tempfile::tempdir().unwrap();
+    let ca = tmp.path().join("daemon-ca.pem");
+    let daemon = Daemon::new("missing-token-daemon", Some(TOKEN));
+    let (_server, base_url) = serve_tls(&daemon, &ca);
+    let store = Arc::new(TestKeyring::default());
+    let path = tmp.path().join("profiles.toml");
+    let hub = Hub::open(path.clone(), store.clone()).unwrap();
+    hub.add(
+        profile(
+            "remote",
+            Transport::Https {
+                base_url,
+                ca_path: Some(ca),
+            },
+        ),
+        Some(Secret::new(TOKEN.into())),
+    )
+    .await
+    .unwrap();
+    hub.shutdown().await;
+    store.remove("remote").unwrap();
+
+    let hub = Hub::open(path, store.clone()).unwrap();
+    let summary = summary_when(&hub, "remote", |summary| {
+        summary.status == Status::AuthRequired
+    })
+    .await;
+    assert_eq!(summary.diagnostic.as_deref(), Some("Missing credential"));
+    let target = hub.begin_reauthentication("remote").unwrap();
+    let updated = hub
+        .reauthenticate(target, Secret::new(TOKEN.into()))
+        .await
+        .unwrap();
+    assert_eq!(updated.id, "remote");
+    summary_when(&hub, "remote", |summary| {
+        summary.status == Status::Connected
+    })
+    .await;
+    assert_eq!(store.get("remote").unwrap().as_str(), TOKEN);
     hub.shutdown().await;
 }
 

@@ -7,6 +7,7 @@
     "notification:default",
     "allow-hub-list-daemons",
     "allow-hub-add-daemon",
+    "allow-hub-reauthenticate-daemon",
     "allow-hub-remove-daemon",
     "allow-hub-request",
     "allow-hub-subscribe",

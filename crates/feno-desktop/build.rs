@@ -4,6 +4,7 @@ fn main() {
         tauri_build::AppManifest::new().commands(&[
             "hub_list_daemons",
             "hub_add_daemon",
+            "hub_reauthenticate_daemon",
             "hub_remove_daemon",
             "hub_request",
             "hub_subscribe",

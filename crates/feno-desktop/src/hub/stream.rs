@@ -31,13 +31,14 @@ pub(super) async fn worker(
     credentials: Arc<dyn Credentials>,
     ssh: &Path,
     mut prepared: Option<(Online, Value)>,
+    reconnect: bool,
 ) {
     let mut delay = 1;
-    let mut attempted = false;
+    let mut attempted = reconnect;
     loop {
         let started = Instant::now();
         let error = match prepared.take() {
-            Some((online, info)) => session(entry, online, info, false).await,
+            Some((online, info)) => session(entry, online, info, attempted).await,
             None => match connect(entry, credentials.clone(), ssh).await {
                 Ok((online, info)) => session(entry, online, info, attempted).await,
                 Err(error) => error,
@@ -80,19 +81,25 @@ async fn connect(
     } else {
         None
     };
-    let online = Online::open(&entry.profile, token, ssh).await?;
-    let info = online.connection.info().await?;
-    Ok((online, info))
+    Online::probe(&entry.profile, token, ssh).await
 }
 
 async fn session(entry: &Entry, mut online: Online, info: Value, reconnect: bool) -> HubError {
     let run = stream(entry, &online.connection, info, reconnect);
-    match online.tunnel.as_mut() {
-        Some(tunnel) => tokio::select! {
-            result = run => result,
-            _ = tunnel.exited() => super::ssh::connection_error(),
-        },
-        None => run.await,
+    tokio::select! {
+        biased;
+        _ = online.connection.rejected.cancelled() => {
+            HubError::new("auth_required", "The daemon rejected its access token")
+        }
+        error = async {
+            match online.tunnel.as_mut() {
+                Some(tunnel) => tokio::select! {
+                    result = run => result,
+                    _ = tunnel.exited() => super::ssh::connection_error(),
+                },
+                None => run.await,
+            }
+        } => error,
     }
 }
 

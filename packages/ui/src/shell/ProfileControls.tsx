@@ -3,7 +3,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Network, Plus, X } from "lucide-react";
 import { daemonListKey } from "../api/sse-sync";
-import type { DaemonConnectionSummary, ProfileTransport, TauriHubTransport } from "../api/transport";
+import { DaemonRequestError, type DaemonConnectionSummary, type ProfileTransport, type TauriHubTransport } from "../api/transport";
 
 export function ProfileControls({ transport, daemons }: {
   transport: TauriHubTransport;
@@ -27,6 +27,15 @@ export function ProfileControls({ transport, daemons }: {
       await refresh();
     },
   });
+  const reauthenticate = useMutation({
+    mutationFn: (daemonId: string) => transport.reauthenticateDaemon(daemonId),
+    onSuccess: async (_, daemonId) => {
+      await Promise.all([refresh(), client.invalidateQueries({ queryKey: [daemonId] })]);
+    },
+  });
+  const reauthError = reauthenticate.error;
+  const cancelled = reauthError instanceof DaemonRequestError && reauthError.code === "cancelled";
+  const busy = add.isPending || remove.isPending || reauthenticate.isPending;
   const trayKey = ["shell", "keep-in-tray"] as const;
   const tray = useQuery({ queryKey: trayKey, queryFn: () => transport.getKeepInTray(), enabled: open });
   const toggleTray = useMutation({
@@ -37,6 +46,7 @@ export function ProfileControls({ transport, daemons }: {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
     const values = new FormData(event.currentTarget);
     const text = (field: string) => String(values.get(field) ?? "").trim();
     const label = text("label");
@@ -64,11 +74,12 @@ export function ProfileControls({ transport, daemons }: {
 
   return (
     <Dialog.Root open={open} onOpenChange={(next) => {
-      if (add.isPending || remove.isPending) return;
+      if (busy) return;
       setOpen(next);
       if (next) {
         add.reset();
         remove.reset();
+        reauthenticate.reset();
         toggleTray.reset();
         setConfirmRemove(undefined);
         setValidation("");
@@ -88,7 +99,7 @@ export function ProfileControls({ transport, daemons }: {
               <Dialog.Title>Daemon connections</Dialog.Title>
             </div>
             <Dialog.Close className="button button-ghost icon-button" aria-label="Close connections"
-              disabled={add.isPending || remove.isPending}>
+            disabled={busy}>
               <X size={20} aria-hidden="true" />
             </Dialog.Close>
           </div>
@@ -105,20 +116,32 @@ export function ProfileControls({ transport, daemons }: {
                   </div>
                   {confirmRemove === daemon.id ? (
                     <div className="cluster">
-                      <button type="button" className="button button-danger" disabled={remove.isPending}
+                       <button type="button" className="button button-danger" disabled={busy}
                         onClick={() => remove.mutate(daemon.id)}>Confirm removal</button>
-                      <button type="button" className="button button-ghost" disabled={remove.isPending}
+                       <button type="button" className="button button-ghost" disabled={busy}
                         onClick={() => setConfirmRemove(undefined)}>Keep</button>
                     </div>
                   ) : (
-                    <button type="button" className="button button-ghost" disabled={remove.isPending}
-                      aria-label={`Remove ${daemon.label}`} onClick={() => setConfirmRemove(daemon.id)}>Remove</button>
+                    <div className="cluster">
+                      {daemon.kind === "remote_https" && (
+                        <button type="button" className="button button-ghost" disabled={busy}
+                          aria-label={`Reauthenticate ${daemon.label}`}
+                          onClick={() => reauthenticate.mutate(daemon.id)}>
+                          {reauthenticate.isPending && reauthenticate.variables === daemon.id
+                            ? "Reauthenticating…" : "Reauthenticate"}
+                        </button>
+                      )}
+                      <button type="button" className="button button-ghost" disabled={busy}
+                        aria-label={`Remove ${daemon.label}`} onClick={() => setConfirmRemove(daemon.id)}>Remove</button>
+                    </div>
                   )}
                 </li>
               ))}
             </ul>
           )}
           {remove.error && <p role="alert" className="notice notice-danger">{remove.error.message}</p>}
+          {reauthError && !cancelled &&
+            <p role="alert" className="notice notice-danger">{reauthError.message}</p>}
           <form className="stack profile-form" onSubmit={submit}>
             <h3>Add a daemon</h3>
             <div className="cluster profile-fields">
@@ -145,7 +168,7 @@ export function ProfileControls({ transport, daemons }: {
             )}
             {kind === "https" && <p className="muted">A native prompt will ask for the access token.</p>}
             {(validation || add.error) && <p role="alert" className="notice notice-danger">{validation || add.error?.message}</p>}
-            <button type="submit" className="button button-primary" disabled={add.isPending}>
+            <button type="submit" className="button button-primary" disabled={busy}>
               <Plus size={16} aria-hidden="true" /> {add.isPending ? "Connecting…" : "Connect daemon"}
             </button>
           </form>

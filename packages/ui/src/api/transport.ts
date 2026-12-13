@@ -259,6 +259,10 @@ export class TauriHubTransport implements DaemonTransport {
     return this.invoke<DaemonConnectionSummary>("hub_add_daemon", { spec });
   }
 
+  reauthenticateDaemon(daemonId: string) {
+    return this.invoke<DaemonConnectionSummary>("hub_reauthenticate_daemon", { daemonId });
+  }
+
   removeDaemon(daemonId: string) {
     return this.invoke<void>("hub_remove_daemon", { daemonId });
   }

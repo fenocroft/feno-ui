@@ -285,6 +285,7 @@ fn storage_error(error: io::Error) -> HubError {
 /// part of the persisted configuration or any IPC DTO.
 pub trait Credentials: Send + Sync {
     fn get(&self, id: &str) -> Result<Secret, HubError>;
+    /// Set the token for this account in a single keyring operation.
     fn put(&self, id: &str, token: &Secret) -> Result<(), HubError>;
     fn remove(&self, id: &str) -> Result<(), HubError>;
 }

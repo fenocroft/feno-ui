@@ -125,6 +125,15 @@ struct Connection {
     origin: Url,
     token: Option<Arc<Secret>>,
     kind: &'static str,
+    rejected: CancellationToken,
+}
+
+pub struct Reauthentication(Arc<Entry>);
+
+impl Reauthentication {
+    pub fn label(&self) -> &str {
+        &self.0.profile.label
+    }
 }
 
 pub struct Subscription {
@@ -272,11 +281,7 @@ impl Hub {
         };
         let (online, info) = tokio::select! {
             _ = self.0.cancel.cancelled() => return Err(shutdown_error()),
-            result = async {
-                let online = Online::open(&profile, token.clone(), &self.0.ssh_program).await?;
-                let info = online.connection.info().await?;
-                Ok::<_, HubError>((online, info))
-            } => result?,
+            result = Online::probe(&profile, token.clone(), &self.0.ssh_program) => result?,
         };
 
         let _mutation = self.0.mutation.lock().await;
@@ -328,6 +333,66 @@ impl Hub {
         Ok(())
     }
 
+    pub fn begin_reauthentication(&self, id: &str) -> Result<Reauthentication, HubError> {
+        self.ensure_running()?;
+        let entry = self.entry(id)?;
+        if !matches!(entry.profile.transport, Transport::Https { .. }) {
+            return Err(HubError::new(
+                "invalid_profile",
+                "Only HTTPS profiles use access tokens",
+            ));
+        }
+        Ok(Reauthentication(entry))
+    }
+
+    pub async fn reauthenticate(
+        &self,
+        target: Reauthentication,
+        token: Secret,
+    ) -> Result<Summary, HubError> {
+        let entry = target.0;
+        if !valid_token(&token) {
+            return Err(HubError::new(
+                "auth_required",
+                "Enter a valid bearer token in the native dialog",
+            ));
+        }
+        let token = Arc::new(token);
+        let (online, info) = tokio::select! {
+            biased;
+            _ = entry.cancel.cancelled() => return Err(HubError::new("offline", "Daemon disconnected")),
+            result = Online::probe(&entry.profile, Some(token.clone()), &self.0.ssh_program) => result?,
+        };
+
+        let _mutation = self.0.mutation.lock().await;
+        self.ensure_running()?;
+        let id = entry.profile.id.clone();
+        // A prompt may outlive a profile that was removed and recreated with
+        // the same ID. Never apply its credential to the replacement profile.
+        if !Arc::ptr_eq(&entry, &self.entry(&id)?) {
+            return Err(HubError::new(
+                "unknown_daemon",
+                "The daemon profile changed while entering its token",
+            ));
+        }
+        // Set the same keyring item directly. No delete, profile write, or
+        // stream restart is needed unless the replacement was accepted.
+        credential_op(self.0.credentials.clone(), move |store| {
+            store.put(&id, &token)
+        })
+        .await?;
+        if entry.profile.enabled {
+            entry.stop_worker().await;
+            {
+                let mut state = entry.state.lock().expect("entry state");
+                state.connection = Some(online.connection.clone());
+                entry.status(&mut state, Status::Reconnecting, None);
+            }
+            self.start_worker(&entry, Some((online, info)), true);
+        }
+        Ok(entry.summary())
+    }
+
     pub async fn request(
         &self,
         id: &str,
@@ -363,11 +428,19 @@ impl Hub {
                 }
             })?
         };
-        tokio::select! {
+        let result = tokio::select! {
             biased;
             _ = entry.cancel.cancelled() => Err(HubError::new("offline", "Daemon disconnected")),
             result = connection.json(method, path, body) => result,
+        };
+        if connection.token.is_some()
+            && result
+                .as_ref()
+                .is_err_and(|error| error.status == Some(401))
+        {
+            connection.rejected.cancel();
         }
+        result
     }
 
     pub fn subscribe(&self, id: &str, last_seq: Option<u64>) -> Result<Subscription, HubError> {
@@ -491,20 +564,24 @@ impl Hub {
             }
         }
         if entry.profile.enabled {
-            let worker = entry.clone();
-            let credentials = self.0.credentials.clone();
-            let ssh = self.0.ssh_program.clone();
-            *entry.task.lock().expect("entry task") = Some(tokio::spawn(async move {
-                tokio::select! {
-                    biased;
-                    _ = worker.cancel.cancelled() => {}
-                    _ = stream::worker(&worker, credentials, &ssh, initial) => {}
-                }
-                worker.disconnected(Status::Offline, None);
-            }));
+            self.start_worker(&entry, initial, false);
         }
         let _ = self.0.desktop.send(DesktopEvent::SummaryChanged);
         entry
+    }
+
+    fn start_worker(&self, entry: &Arc<Entry>, initial: Option<(Online, Value)>, reconnect: bool) {
+        let worker = entry.clone();
+        let credentials = self.0.credentials.clone();
+        let ssh = self.0.ssh_program.clone();
+        *entry.task.lock().expect("entry task") = Some(tokio::spawn(async move {
+            tokio::select! {
+                biased;
+                _ = worker.cancel.cancelled() => {}
+                _ = stream::worker(&worker, credentials, &ssh, initial, reconnect) => {}
+            }
+            worker.disconnected(Status::Offline, None);
+        }));
     }
 }
 
@@ -600,9 +677,27 @@ impl Entry {
             let _ = task.await;
         }
     }
+
+    async fn stop_worker(&self) {
+        let task = self.task.lock().expect("entry task").take();
+        if let Some(task) = task {
+            task.abort();
+            let _ = task.await;
+        }
+    }
 }
 
 impl Online {
+    async fn probe(
+        profile: &Profile,
+        token: Option<Arc<Secret>>,
+        ssh_program: &Path,
+    ) -> Result<(Self, Value), HubError> {
+        let online = Self::open(profile, token, ssh_program).await?;
+        let info = online.connection.info().await?;
+        Ok((online, info))
+    }
+
     async fn open(
         profile: &Profile,
         token: Option<Arc<Secret>>,
@@ -633,6 +728,7 @@ impl Online {
                 origin,
                 token,
                 kind: profile.transport.kind(),
+                rejected: CancellationToken::new(),
             },
             tunnel,
         })

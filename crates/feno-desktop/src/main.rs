@@ -46,6 +46,17 @@ async fn hub_add_daemon(
 }
 
 #[tauri::command]
+async fn hub_reauthenticate_daemon(
+    daemon_id: String,
+    window: WebviewWindow,
+    hub: State<'_, Hub>,
+) -> Result<Summary, HubError> {
+    let target = hub.begin_reauthentication(&daemon_id)?;
+    let token = native::prompt_token(window, target.label().to_owned()).await?;
+    hub.reauthenticate(target, token).await
+}
+
+#[tauri::command]
 async fn hub_remove_daemon(daemon_id: String, hub: State<'_, Hub>) -> Result<(), HubError> {
     hub.remove(&daemon_id).await
 }
@@ -205,6 +216,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             hub_list_daemons,
             hub_add_daemon,
+            hub_reauthenticate_daemon,
             hub_remove_daemon,
             hub_request,
             hub_subscribe,

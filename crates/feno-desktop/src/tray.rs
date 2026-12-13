@@ -20,14 +20,29 @@ const ICON: &[u8] = include_bytes!("../icons/icon.png");
 pub fn setup(app: &App, hub: Hub) -> tauri::Result<()> {
     let handle = app.handle();
     let subscriptions = hub.desktop_events();
-    let statuses = hub.list();
     let quit = MenuItem::with_id(handle, QUIT, "Quit", true, Some("CmdOrCtrl+Q"))?;
     let app_menu = Submenu::with_items(handle, "Feno Desktop", true, &[&quit])?;
     app.set_menu(Menu::with_items(handle, &[&app_menu])?)?;
+    if let Err(error) = setup_icon(app, &hub.list()) {
+        eprintln!("Feno Desktop could not initialize the system tray: {error}");
+    }
+    let handle = handle.clone();
+    tauri::async_runtime::spawn(async move { watch(handle, hub, subscriptions).await });
+    Ok(())
+}
+
+fn setup_icon(app: &App, statuses: &[Summary]) -> tauri::Result<()> {
+    #[cfg(target_os = "linux")]
+    if !appindicator_available() {
+        // Tauri's tray backend panics if none of its AppIndicator libraries
+        // can load. The GNOME Flatpak runtime does not provide one.
+        eprintln!("Feno Desktop system tray unavailable: AppIndicator library not installed");
+        return Ok(());
+    }
     let _tray = TrayIconBuilder::with_id(TRAY)
-        .icon(badge(approval_count(&statuses))?)
+        .icon(badge(approval_count(statuses))?)
         .tooltip("Feno Desktop")
-        .menu(&tray_menu(handle, &statuses)?)
+        .menu(&tray_menu(app.handle(), statuses)?)
         .show_menu_on_left_click(cfg!(target_os = "linux"))
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click {
@@ -40,10 +55,33 @@ pub fn setup(app: &App, hub: Hub) -> tauri::Result<()> {
             }
         })
         .build(app)?;
-    native::watch_tray(handle);
-    let handle = handle.clone();
-    tauri::async_runtime::spawn(async move { watch(handle, hub, subscriptions).await });
+    native::watch_tray(app.handle());
     Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn appindicator_available() -> bool {
+    // Match libappindicator-sys's runtime library names. Check loadability,
+    // rather than file presence, so missing dependencies also skip the tray.
+    [
+        c"libayatana-appindicator3.so.1",
+        c"libappindicator3.so.1",
+        c"libayatana-appindicator3.so",
+        c"libappindicator3.so",
+    ]
+    .iter()
+    .any(|name| {
+        // SAFETY: The names are static, NUL-terminated library names. A
+        // successful dlopen is immediately paired with dlclose.
+        unsafe {
+            let library = libc::dlopen(name.as_ptr(), libc::RTLD_LAZY | libc::RTLD_LOCAL);
+            if library.is_null() {
+                return false;
+            }
+            libc::dlclose(library);
+        }
+        true
+    })
 }
 
 pub fn handle_menu(app: &AppHandle, id: &str) {

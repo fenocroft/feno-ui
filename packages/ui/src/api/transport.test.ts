@@ -123,3 +123,18 @@ it("uses a native profile prompt and cleans up subscriptions even while registra
   expect(onEvent).not.toHaveBeenCalled();
   await vi.waitFor(() => expect(tauri.invoke).toHaveBeenCalledWith("hub_unsubscribe", { subscriptionId: "subscription" }));
 });
+
+it("reauthenticates an existing desktop profile by ID without credentials in IPC", async () => {
+  const transport = new TauriHubTransport();
+  tauri.invoke.mockReset().mockRejectedValueOnce({ code: "auth_required", message: "Unauthorized", status: 401 });
+  await expect(transport.reauthenticateDaemon("homelab")).rejects.toMatchObject({
+    code: "auth_required", status: 401,
+  });
+  const summary = { id: "homelab", status: "reconnecting" };
+  tauri.invoke.mockResolvedValueOnce(summary);
+  await expect(transport.reauthenticateDaemon("homelab")).resolves.toEqual(summary);
+  expect(tauri.invoke.mock.calls).toEqual([
+    ["hub_reauthenticate_daemon", { daemonId: "homelab" }],
+    ["hub_reauthenticate_daemon", { daemonId: "homelab" }],
+  ]);
+});

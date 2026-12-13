@@ -95,7 +95,11 @@ jobs:
         run: |
           cd release
           sha256sum feno-* > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --verify-tag --generate-notes ./*
+          flags=(--verify-tag --generate-notes)
+          if [[ $GITHUB_REF_NAME == *-* ]]; then
+            flags+=(--prerelease)
+          fi
+          gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" "${flags[@]}" ./*
   notify-website:
     needs: publish
     runs-on: ubuntu-24.04
