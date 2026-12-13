@@ -1,0 +1,19 @@
+{
+  "identifier": "default",
+  "description": "Feno Desktop main window and its daemon connection hub",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "notification:default",
+    "allow-hub-list-daemons",
+    "allow-hub-add-daemon",
+    "allow-hub-reauthenticate-daemon",
+    "allow-hub-remove-daemon",
+    "allow-hub-request",
+    "allow-hub-subscribe",
+    "allow-hub-unsubscribe",
+    "allow-hub-set-keep-in-tray",
+    "allow-hub-get-keep-in-tray",
+    "allow-hub-take-navigation"
+  ]
+}

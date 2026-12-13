@@ -1,0 +1,98 @@
+.studio-tabs {
+  overflow-x: auto;
+}
+
+.studio-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  gap: 1rem;
+}
+
+.studio-cards > article {
+  align-content: start;
+}
+
+.studio-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(15rem, 0.48fr);
+  align-items: start;
+  gap: 1rem;
+}
+
+.studio-layout.skill-editor {
+  grid-template-columns: minmax(10rem, 0.34fr) minmax(0, 1fr) minmax(14rem, 0.5fr);
+}
+
+.studio-layout > *, .studio-cards > * {
+  min-width: 0;
+}
+
+.studio-files > .button {
+  justify-content: flex-start;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.studio-meter {
+  --meter-color: var(--accent);
+  display: block;
+  width: 100%;
+  max-width: 30rem;
+  height: 0.75rem;
+  accent-color: var(--meter-color);
+}
+
+.studio-meter[data-tone="warn"] { --meter-color: var(--warn); }
+.studio-meter[data-tone="danger"] { --meter-color: var(--danger); }
+.studio-meter::-webkit-meter-bar { background: var(--surface-raised); }
+.studio-meter::-webkit-meter-optimum-value { background: var(--meter-color); }
+.studio-meter::-moz-meter-bar { background: var(--meter-color); }
+
+.studio-output {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 26rem;
+  overflow: auto;
+}
+
+.studio-table-wrap {
+  overflow-x: auto;
+}
+
+.studio-table-wrap .data-table {
+  min-width: 43rem;
+}
+
+.studio-dialog {
+  position: fixed;
+  inset: auto 1rem 1rem;
+  z-index: 25;
+  margin: 0 auto;
+  width: min(calc(100% - 2rem), 40rem);
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.studio-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 24;
+  background: rgb(0 0 0 / 55%);
+}
+
+@media (max-width: 1000px) {
+  .studio-layout.skill-editor {
+    grid-template-columns: minmax(10rem, 0.34fr) minmax(0, 1fr);
+  }
+  .skill-editor > .studio-inspector {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 767px) {
+  .studio-layout, .studio-layout.skill-editor {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

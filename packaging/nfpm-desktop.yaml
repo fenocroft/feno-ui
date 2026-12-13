@@ -1,0 +1,37 @@
+name: feno-desktop
+arch: ${NFPM_ARCH}
+platform: linux
+version: ${FENO_VERSION}
+release: 1
+maintainer: FenoCroft <maintainers@fenocroft.dev>
+homepage: https://github.com/fenocroft/feno-ui
+license: Apache-2.0
+description: Native FenoCroft client for local and remote agent daemons
+section: utils
+overrides:
+  deb:
+    depends:
+      - libwebkit2gtk-4.1-0
+      - libgtk-3-0
+      - libayatana-appindicator3-1 | libappindicator3-1
+      - libxdo3
+      - libdbus-1-3
+    recommends: [feno, openssh-client]
+  rpm:
+    depends: [webkit2gtk4.1, gtk3, libayatana-appindicator-gtk3, libxdo, dbus-libs]
+    recommends: [feno, openssh-clients]
+contents:
+  - src: target/package-root/feno-desktop
+    dst: /usr/bin/feno-desktop
+    file_info:
+      mode: 0755
+  - src: packaging/desktop/dev.fenocroft.FenoDesktop.desktop
+    dst: /usr/share/applications/dev.fenocroft.FenoDesktop.desktop
+  - src: packaging/desktop/dev.fenocroft.FenoDesktop.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/dev.fenocroft.FenoDesktop.svg
+  - src: crates/feno-desktop/icons/icon.png
+    dst: /usr/share/icons/hicolor/128x128/apps/dev.fenocroft.FenoDesktop.png
+  - src: crates/feno-desktop/icons/32x32.png
+    dst: /usr/share/icons/hicolor/32x32/apps/dev.fenocroft.FenoDesktop.png
+  - src: LICENSE
+    dst: /usr/share/licenses/feno-desktop/LICENSE

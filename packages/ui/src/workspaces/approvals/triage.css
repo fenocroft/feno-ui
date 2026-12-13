@@ -1,0 +1,44 @@
+.triage-layout {
+  display: grid;
+  grid-template-columns: minmax(12rem, 1fr) minmax(0, 3fr);
+  align-items: start;
+  gap: 1rem;
+}
+
+.triage-queue { margin: 0; padding: 0; list-style: none; }
+.triage-queue li + li { border-top: 1px solid var(--border); }
+.triage-queue .triage-entry {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  padding: .75rem;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.triage-entry[data-active="true"] { border-inline-start: .2rem solid var(--accent); background: var(--surface-raised); }
+.triage-detail, .patch-preview { min-width: 0; overflow-wrap: anywhere; }
+.triage-output {
+  max-block-size: 22rem;
+  margin: 0;
+  padding: .75rem;
+  overflow: auto;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-family: var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.patch-files { margin: 0; padding-inline-start: 1.4rem; overflow-wrap: anywhere; }
+.patch-preview diffs-container { --diffs-font-family: var(--font-mono); }
+.proposal-diff { overflow: auto; max-block-size: 30rem; }
+.triage-hints kbd {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0 .25rem;
+}
+@media (max-width: 767px) {
+  .triage-layout { grid-template-columns: minmax(0, 1fr); }
+  .triage-queue { max-block-size: 16rem; overflow: auto; }
+}

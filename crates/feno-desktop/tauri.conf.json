@@ -1,0 +1,26 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Feno Desktop",
+  "version": "0.1.0",
+  "identifier": "dev.fenocroft.FenoDesktop",
+  "build": {
+    "devUrl": "http://localhost:5173",
+    "frontendDist": "../../packages/ui/dist"
+  },
+  "app": {
+    "windows": [
+      { "label": "main", "create": false, "title": "Feno Desktop", "width": 1200, "height": 800, "minWidth": 420, "minHeight": 560 }
+    ],
+    "security": {
+      "capabilities": ["default"],
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "icon": ["icons/icon.png"]
+  },
+  "plugins": {
+    "deep-link": { "desktop": { "schemes": ["feno"] } }
+  }
+}

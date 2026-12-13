@@ -1,0 +1,33 @@
+app-id: dev.fenocroft.FenoDesktop
+runtime: org.gnome.Platform
+runtime-version: '50'
+sdk: org.gnome.Sdk
+command: feno-desktop
+finish-args:
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  - --share=network
+  # GNOME 50 includes OpenSSH. Keys remain in the user's host agent.
+  - --socket=ssh-auth
+  - --filesystem=~/.ssh/config:ro
+  - --filesystem=~/.ssh/known_hosts:ro
+  - --device=dri
+  - --filesystem=xdg-run/feno:ro
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.freedesktop.secrets
+  - --talk-name=org.kde.StatusNotifierWatcher
+modules:
+  - name: feno-desktop
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 feno-desktop /app/bin/feno-desktop
+      - install -Dm644 dev.fenocroft.FenoDesktop.desktop /app/share/applications/dev.fenocroft.FenoDesktop.desktop
+      - install -Dm644 dev.fenocroft.FenoDesktop.svg /app/share/icons/hicolor/scalable/apps/dev.fenocroft.FenoDesktop.svg
+    sources:
+      - type: file
+        path: ../../target/release/feno-desktop
+      - type: file
+        path: ../desktop/dev.fenocroft.FenoDesktop.desktop
+      - type: file
+        path: ../desktop/dev.fenocroft.FenoDesktop.svg
