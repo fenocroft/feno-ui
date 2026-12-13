@@ -33,12 +33,11 @@ export interface StudioEditorProps {
   value: string;
   onChange: (value: string) => void;
   language: "markdown" | "shell" | "toml";
-  readOnly?: boolean;
   minHeight?: string;
 }
 
 export default function StudioEditor({
-  label, value, onChange, language, readOnly, minHeight = "22rem",
+  label, value, onChange, language, minHeight = "22rem",
 }: StudioEditorProps) {
   const syntax = { markdown: markdownLanguage, shell: shellLanguage, toml: tomlLanguage }[language];
   return (
@@ -46,7 +45,6 @@ export default function StudioEditor({
       value={value}
       onChange={onChange}
       minHeight={minHeight}
-      readOnly={readOnly}
       indentWithTab={false}
       extensions={[
         syntax,

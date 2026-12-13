@@ -42,12 +42,6 @@ function inspectMarkdown(raw: string, slug: string) {
   return result;
 }
 
-function initialMarkdown(slug: string, skill?: SkillDetail) {
-  if (skill?.raw_markdown !== undefined) return skill.raw_markdown;
-  if (!skill) return `---\nname: ${slug}\ndescription: ""\n---\n# ${slug}\n`;
-  return `---\n${JSON.stringify(skill.manifest, null, 2)}\n---\n${skill.body ?? skill.instructions ?? ""}`;
-}
-
 function SandboxTest({ daemonId, transport, slug, agentId, scriptPaths, dirty }: StudioConnection & {
   slug: string;
   agentId: string;
@@ -143,19 +137,14 @@ export default function SkillAuthor({
 }: StudioConnection & { slug: string; agentId: string; skill?: SkillDetail; onCreate: () => void }) {
   const client = useQueryClient();
   const [draft, setDraft] = useState<{ raw: string; files: NonNullable<SaveSkillRequest["files"]>; scope: SkillScope }>(() => ({
-    raw: initialMarkdown(slug, skill),
+    raw: skill ? skill.raw_markdown : `---\nname: ${slug}\ndescription: ""\n---\n# ${slug}\n`,
     files: skill?.files ?? {},
-    scope: skill?.origin === "repo" ? "repo" : "user",
+    scope: skill?.origin ?? "user",
   }));
   const [saved, setSaved] = useState(draft);
   const [selectedFile, setSelectedFile] = useState(manifestFile);
   const [newFile, setNewFile] = useState("");
-  const readOnly = skill?.origin === "system" || (!!skill && skill.raw_markdown === undefined);
-  const oldFilePaths = skill && !skill.files ? [
-    ...(skill.scripts ?? []).map((name) => `scripts/${name.replace(/^scripts\//, "")}`),
-    ...(skill.references ?? []).map((name) => `references/${name.replace(/^references\//, "")}`),
-  ] : [];
-  const paths = [...new Set([...Object.keys(draft.files), ...oldFilePaths])].sort();
+  const paths = Object.keys(draft.files).sort();
   const metadata = inspectMarkdown(draft.raw, slug);
   const descriptionLength = Array.from(metadata.description).length;
   const bodyTokens = estimateTokens(metadata.body);
@@ -163,7 +152,7 @@ export default function SkillAuthor({
   const describeError = descriptionLength > descriptionLimit
     ? "Stage-1 description exceeds 160 characters." : "";
   const bodyError = bodyTokens > bodyLimit ? "Stage-2 body exceeds 2,500 estimated tokens." : "";
-  const canSave = !readOnly && dirty && !metadata.error && !describeError && !bodyError && (draft.scope !== "repo" || !!agentId);
+  const canSave = dirty && !metadata.error && !describeError && !bodyError && (draft.scope !== "repo" || !!agentId);
   const save = useMutation({
     mutationFn: (value: typeof draft) => {
       const body: SaveSkillRequest = {
@@ -199,7 +188,7 @@ export default function SkillAuthor({
           <button className="button button-ghost mono" key={path} aria-pressed={selectedFile === path}
             data-active={selectedFile === path} onClick={() => setSelectedFile(path)}>{path}</button>
         ))}
-        {!readOnly && <form className="stack" onSubmit={(event) => {
+        <form className="stack" onSubmit={(event) => {
           event.preventDefault();
           if (!addingFile) return;
           setDraft((previous) => ({ ...previous, files: { ...previous.files, [newFile]: "" } }));
@@ -210,7 +199,7 @@ export default function SkillAuthor({
             <input placeholder="scripts/check.sh" value={newFile} onChange={(event) => setNewFile(event.target.value)} />
           </label>
           <button type="submit" className="button" disabled={!addingFile}>Add file</button>
-        </form>}
+        </form>
       </aside>
       <section className="panel stack" aria-label="Skill editor">
         <div className="cluster">
@@ -224,7 +213,7 @@ export default function SkillAuthor({
               <option value="repo" disabled={!agentId}>Repository skills</option>
             </select>
           </label>}
-          {!readOnly && selectedFile !== manifestFile && <button className="button button-danger" onClick={() => {
+          {selectedFile !== manifestFile && <button className="button button-danger" onClick={() => {
             const files = { ...draft.files };
             delete files[selectedFile];
             setDraft({ ...draft, files });
@@ -234,7 +223,7 @@ export default function SkillAuthor({
         {selectedContent === undefined ? <p className="empty-state">This daemon did not return the contents of this file.</p> : (
           <Suspense fallback={<p role="status">Loading editor…</p>}>
             <Editor key={selectedFile} label={`${selectedFile} editor`} value={selectedContent} onChange={updateText}
-              readOnly={readOnly} language={language} />
+              language={language} />
           </Suspense>
         )}
         <div className="cluster">
@@ -244,7 +233,6 @@ export default function SkillAuthor({
             scriptPaths={paths.filter((path) => path.startsWith("scripts/") && path.endsWith(".sh"))}
             dirty={dirty} />}
         </div>
-        {readOnly && <p className="muted">{skill?.origin === "system" ? "System skills are read-only." : "Source editing requires a daemon that serves raw skill files."}</p>}
         {save.error && <p className="notice" role="alert">{save.error.message}</p>}
         {save.isSuccess && <p role="status">Skill saved.</p>}
       </section>
