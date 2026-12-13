@@ -67,6 +67,11 @@ jobs:
           cargo test --locked -p feno-desktop --features custom-protocol --release
           cargo build --locked -p feno-desktop --features custom-protocol --release
           bash packaging/package.sh
+      - name: Test installed Flatpak with a loopback SSH fixture
+        if: matrix.runner == 'ubuntu-24.04'
+        run: |
+          sudo apt-get install -y flatpak flatpak-builder openssh-server
+          dbus-run-session -- bash packaging/flatpak/smoke.sh
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Linux'
         with:
@@ -91,6 +96,11 @@ jobs:
           cd release
           sha256sum feno-* > SHA256SUMS
           gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --verify-tag --generate-notes ./*
+  notify-website:
+    needs: publish
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
       - name: Request signed APT and RPM refresh
         env:
           GH_TOKEN: ${{ secrets.FENOCROFT_PAGES_DISPATCH_TOKEN }}

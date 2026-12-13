@@ -1,6 +1,6 @@
 app-id: dev.fenocroft.FenoDesktop
 runtime: org.gnome.Platform
-runtime-version: '49'
+runtime-version: '50'
 sdk: org.gnome.Sdk
 command: feno-desktop
 finish-args:
@@ -8,6 +8,10 @@ finish-args:
   - --socket=fallback-x11
   - --share=ipc
   - --share=network
+  # GNOME 50 includes OpenSSH. Keys remain in the user's host agent.
+  - --socket=ssh-auth
+  - --filesystem=~/.ssh/config:ro
+  - --filesystem=~/.ssh/known_hosts:ro
   - --device=dri
   - --filesystem=xdg-run/feno:ro
   - --talk-name=org.freedesktop.Notifications
