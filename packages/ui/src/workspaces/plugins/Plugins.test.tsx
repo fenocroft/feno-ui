@@ -10,6 +10,7 @@ it("filters the catalog, previews budgets, enables for an agent, and discovers l
   const info: DaemonInfo = {
     instance_id: "home", hostname: "home", version: "0.1.0", os: "linux", arch: "x86_64", uptime_ms: 1000,
     pending_approvals_count: 0, active_runs_count: 0, caller_role: "admin",
+    setup_needed: false, restart_required: false, tcp_listening: false, supervised: false,
     token_budgets_per_agent: {
       review: { context_window: 65_536, system_tokens: 1000, skill_tokens: 200, schema_tokens: 33_000, memory_tokens: 50 },
     },

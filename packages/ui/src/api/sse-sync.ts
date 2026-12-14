@@ -131,6 +131,10 @@ export function applyDaemonEvent(client: QueryClient, daemonId: string, event: U
     case "memory.quarantined":
       invalidate(client, daemonId, "memory");
       break;
+    case "config.updated":
+      invalidate(client, daemonId, "config", "agents", "daemon-info", "doctor", "secrets");
+      void client.invalidateQueries({ queryKey: daemonListKey });
+      break;
     case "resync_required":
       client.setQueriesData({ queryKey: [daemonId, "step-output"] }, emptyOutput);
       void client.invalidateQueries({

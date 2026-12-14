@@ -4,7 +4,7 @@ import {
   useRouter, useRouterState, type RouterHistory,
 } from "@tanstack/react-router";
 import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
-import { Activity, LogOut, Menu, Moon, Sun, X } from "lucide-react";
+import { Activity, LogOut, Menu, Moon, Sparkles, Sun, X } from "lucide-react";
 import type { ListApprovalsResponse } from "../api/feno-api-types";
 import { daemonQuery } from "../api/queries";
 import { daemonListKey, useDaemonStreams } from "../api/sse-sync";
@@ -12,6 +12,7 @@ import {
   BrowserHttpTransport, TauriHubTransport,
   type BrowserSession, type DaemonConnectionSummary, type DaemonTransport,
 } from "../api/transport";
+import type { SettingsSection } from "../workspaces/settings/Settings";
 import { AuthGate } from "./AuthGate";
 import { Brand } from "./Brand";
 import { CommandPalette } from "./CommandPalette";
@@ -26,6 +27,7 @@ const Routines = lazy(() => import("../workspaces/routines/Routines"));
 const Plugins = lazy(() => import("../workspaces/plugins/Plugins"));
 const Settings = lazy(() => import("../workspaces/settings/Settings"));
 const ProfileControls = lazy(() => import("./ProfileControls").then(({ ProfileControls }) => ({ default: ProfileControls })));
+const LocalDaemonWelcome = lazy(() => import("./LocalDaemonWelcome"));
 
 export interface WorkspaceProps {
   daemonId: string;
@@ -33,7 +35,7 @@ export interface WorkspaceProps {
   daemons: DaemonConnectionSummary[];
   runId?: string;
   approvalId?: string;
-  section?: "secrets" | "tokens";
+  section?: SettingsSection;
 }
 
 const WorkspaceContext = createContext<WorkspaceProps | null>(null);
@@ -108,7 +110,32 @@ const pluginRoute = createRoute({
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings",
-  component: () => <Workspace name="/settings" />,
+  component: () => <Workspace name="/settings" section="overview" />,
+});
+const overviewRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/settings/overview",
+  component: () => <Workspace name="/settings" section="overview" />,
+});
+const setupRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/settings/setup",
+  component: () => <Workspace name="/settings" section="setup" />,
+});
+const providersRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/settings/providers",
+  component: () => <Workspace name="/settings" section="providers" />,
+});
+const agentsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/settings/agents",
+  component: () => <Workspace name="/settings" section="agents" />,
+});
+const daemonSettingsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/settings/daemon",
+  component: () => <Workspace name="/settings" section="daemon" />,
 });
 const secretsRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -123,7 +150,8 @@ const tokensRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   indexRoute, approvalRoute, runsRoute, runRoute, consoleRoute, skillsRoute,
-  routinesRoute, pluginRoute, settingsRoute, secretsRoute, tokensRoute,
+  routinesRoute, pluginRoute, settingsRoute, overviewRoute, setupRoute,
+  providersRoute, agentsRoute, daemonSettingsRoute, secretsRoute, tokensRoute,
 ]);
 
 function makeRouter(transport: DaemonTransport, takePairingToken?: () => string | undefined, history?: RouterHistory) {
@@ -239,7 +267,7 @@ function Shell({ transport, session, appearance }: {
     if (id === daemonId) return;
     setPreferred(id === "all" ? concrete?.id : id);
     const to = id === "all" || !activeWorkspace ? "/approvals"
-      : pathname === "/settings/secrets" || pathname === "/settings/tokens" ? pathname
+      : pathname.startsWith("/settings/") ? pathname
       : activeWorkspace.to;
     void router.navigate({ to, search: { daemon: id === "origin" ? undefined : id } });
   }
@@ -310,6 +338,17 @@ function Shell({ transport, session, appearance }: {
               )}
             </div>
           )}
+          {!isUnified && concrete?.status === "connected" && concrete.info?.setup_needed
+            && concrete.info.caller_role === "admin" && pathname !== "/settings/setup" && (
+            <div className="notice cluster" style={{ justifyContent: "space-between", marginBottom: "1rem" }} role="status">
+              <span>
+                <strong>Setup incomplete:</strong> connect an AI provider and create your first agent to start running tasks.
+              </span>
+              <Link className="button button-primary" to="/settings/setup" search={scopeFor("/settings")}>
+                <Sparkles size={15} aria-hidden="true" /> Open setup wizard
+              </Link>
+            </div>
+          )}
           {connections.isPending ? <p className="notice" role="status">Loading connections…</p>
             : !daemonId ? (
               <div className="panel empty-state">
@@ -323,6 +362,11 @@ function Shell({ transport, session, appearance }: {
                     </button>
                   : desktop && <Suspense><ProfileControls transport={desktop} daemons={daemons} /></Suspense>}
               </div>
+            ) : desktop && !isUnified && concrete?.kind === "local_unix"
+              && (concrete.status === "reconnecting" || concrete.status === "offline") ? (
+              <Suspense fallback={<p className="notice" role="status">Checking local daemon…</p>}>
+                <LocalDaemonWelcome transport={desktop} daemons={daemons} daemon={concrete} />
+              </Suspense>
             ) : (
               <WorkspaceContext.Provider value={{ daemonId, transport, daemons, approvalId }}>
                 <Suspense fallback={<p className="notice" role="status">Loading workspace…</p>}>

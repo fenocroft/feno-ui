@@ -4,7 +4,10 @@ mod tray;
 use feno_desktop::{
     HubError,
     hub::{Frame, Hub, Summary},
-    profiles::{Keyring, NewProfile, Profile, Transport, default_profiles_path},
+    profiles::{
+        Keyring, LocalDaemonStatus, NewProfile, Profile, Transport, default_profiles_path,
+        local_daemon_status, start_local_daemon,
+    },
 };
 use serde_json::Value;
 use std::{
@@ -136,6 +139,16 @@ fn hub_take_navigation(navigation: State<'_, Navigation>) -> Option<String> {
     navigation.0.lock().expect("navigation").take()
 }
 
+#[tauri::command]
+fn hub_local_daemon_status() -> LocalDaemonStatus {
+    local_daemon_status()
+}
+
+#[tauri::command]
+async fn hub_start_local_daemon() -> Result<String, HubError> {
+    start_local_daemon().await
+}
+
 fn show(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(WINDOW) {
         let _ = window.show();
@@ -224,6 +237,8 @@ fn main() {
             hub_set_keep_in_tray,
             hub_get_keep_in_tray,
             hub_take_navigation,
+            hub_local_daemon_status,
+            hub_start_local_daemon,
         ])
         .setup(|app| {
             let hub = tauri::async_runtime::block_on(async {

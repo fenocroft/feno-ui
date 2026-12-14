@@ -177,7 +177,100 @@ fn path_env(key: &str) -> Option<PathBuf> {
 
 // Match the feno-protocol PlatformPaths control socket convention without
 // a build-time dependency on an feno-agent checkout.
-pub(crate) fn default_socket() -> PathBuf {
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalDaemonStatus {
+    pub feno_installed: bool,
+    pub fenod_installed: bool,
+    pub socket_path: String,
+    pub socket_present: bool,
+    pub can_manage_service: bool,
+}
+
+fn find_executable(name: &str) -> Option<PathBuf> {
+    let mut candidates = Vec::new();
+    if let Ok(exe) = env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        candidates.push(dir.join(name));
+    }
+    if let Some(home) = env::var_os("HOME") {
+        candidates.push(PathBuf::from(&home).join(".local/bin").join(name));
+        candidates.push(PathBuf::from(&home).join(".cargo/bin").join(name));
+    }
+    if let Some(path_var) = env::var_os("PATH") {
+        for dir in env::split_paths(&path_var) {
+            candidates.push(dir.join(name));
+        }
+    }
+    candidates.push(PathBuf::from("/usr/local/bin").join(name));
+    candidates.push(PathBuf::from("/usr/bin").join(name));
+    candidates.into_iter().find(|p| is_executable(p))
+}
+
+fn is_executable(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        fs::metadata(path)
+            .map(|m| m.is_file() && (m.permissions().mode() & 0o111 != 0))
+            .unwrap_or(false)
+    }
+    #[cfg(not(unix))]
+    {
+        path.is_file()
+    }
+}
+
+pub fn local_daemon_status() -> LocalDaemonStatus {
+    let socket = default_socket();
+    let service_tool = if cfg!(target_os = "macos") {
+        "launchctl"
+    } else {
+        "systemctl"
+    };
+    LocalDaemonStatus {
+        feno_installed: find_executable("feno").is_some(),
+        fenod_installed: find_executable("fenod").is_some(),
+        socket_path: socket.display().to_string(),
+        socket_present: socket.exists(),
+        can_manage_service: find_executable(service_tool).is_some(),
+    }
+}
+
+pub async fn start_local_daemon() -> Result<String, HubError> {
+    let feno = find_executable("feno").ok_or_else(|| {
+        HubError::new(
+            "not_found",
+            "Could not find the `feno` binary on this machine. Install FenoCroft first or connect to a remote daemon.",
+        )
+    })?;
+    let output = tokio::process::Command::new(&feno)
+        .args(["service", "install", "--enable"])
+        .output()
+        .await
+        .map_err(|err| HubError::new("spawn_failed", format!("Could not run feno: {err}")))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        let detail = if !stderr.is_empty() { stderr } else { stdout };
+        return Err(HubError::new(
+            "service_failed",
+            if detail.is_empty() {
+                "Failed starting fenod service.".to_string()
+            } else {
+                detail
+            },
+        ));
+    }
+    let msg = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    Ok(if msg.is_empty() {
+        "Local FenoCroft daemon started.".to_string()
+    } else {
+        msg
+    })
+}
+
+pub fn default_socket() -> PathBuf {
     if let Some(path) = path_env("FENO_SOCKET") {
         return path;
     }

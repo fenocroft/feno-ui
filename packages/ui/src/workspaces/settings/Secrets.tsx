@@ -18,7 +18,7 @@ export default function Secrets({ daemonId, transport, admin }: Props) {
   return (
     <section className="panel stack" aria-labelledby="secrets-title">
       <h2 id="secrets-title">Write-only secrets vault</h2>
-      <p className="muted">Secrets required by enabled plugins. The daemon reports whether a key is configured.</p>
+      <p className="muted">Secrets required by AI providers, repositories, webhooks, and enabled plugins. The daemon reports whether each key is configured.</p>
       {!admin && <p className="notice">An admin can set or rotate secrets.</p>}
       {secrets.isPending && <p role="status">Loading secret status…</p>}
       {secrets.isError && <p role="alert">Could not load secret status.</p>}
@@ -50,7 +50,7 @@ function SecretRow({ secret, daemonId, transport, admin }: Props & { secret: Sec
     try {
       await transport.request(daemonId, "PUT", `/v1/secrets/${encodeURIComponent(secret.key)}`, { value });
       setFeedback({ message: "Secret saved.", failed: false });
-      await Promise.all(["secrets", "plugins", "daemon-info"].map((resource) =>
+      await Promise.all(["secrets", "plugins", "config", "doctor", "daemon-info"].map((resource) =>
         queryClient.invalidateQueries({ queryKey: [daemonId, resource] }),
       ));
     } catch {
@@ -67,6 +67,9 @@ function SecretRow({ secret, daemonId, transport, admin }: Props & { secret: Sec
         <span className={`badge ${secret.configured ? "badge-ok" : "badge-warn"}`}>
           {secret.configured ? "Configured ✓" : "Missing !"}
         </span>
+        {secret.sources?.map((source) => (
+          <span key={source} className="badge">{source}</span>
+        ))}
       </div>
       {secret.updated_at !== null && <small className="muted">Updated {new Date(secret.updated_at).toLocaleString()}</small>}
       {admin && <form className="cluster" onSubmit={save}>

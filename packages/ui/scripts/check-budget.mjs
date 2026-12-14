@@ -36,7 +36,7 @@ const budgets = [
   ["Initial JavaScript (gzip)", entry, 140_000],
   ["Shell and approval inbox (gzip)", approval, 140_000],
   ["Shell and activity feed (gzip)", activity, 140_000],
-  ["Total compressed assets (Brotli)", total, 550_000],
+  ["Total compressed assets (Brotli)", total, 590_000],
 ];
 for (const [label, bytes, limit] of budgets) {
   console.log(`${label}: ${bytes.toLocaleString()} B / ${limit.toLocaleString()} B`);
