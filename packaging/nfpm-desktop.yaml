@@ -27,6 +27,8 @@ contents:
       mode: 0755
   - src: packaging/desktop/dev.fenocroft.FenoDesktop.desktop
     dst: /usr/share/applications/dev.fenocroft.FenoDesktop.desktop
+  - src: packaging/desktop/dev.fenocroft.FenoDesktop.metainfo.xml
+    dst: /usr/share/metainfo/dev.fenocroft.FenoDesktop.metainfo.xml
   - src: packaging/desktop/dev.fenocroft.FenoDesktop.svg
     dst: /usr/share/icons/hicolor/scalable/apps/dev.fenocroft.FenoDesktop.svg
   - src: crates/feno-desktop/icons/icon.png

@@ -67,10 +67,11 @@ jobs:
           cargo test --locked -p feno-desktop --features custom-protocol --release
           cargo build --locked -p feno-desktop --features custom-protocol --release
           bash packaging/package.sh
-      - name: Test installed Flatpak with a loopback SSH fixture
-        if: matrix.runner == 'ubuntu-24.04'
+      - name: Build and test Flatpak bundle
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get install -y flatpak flatpak-builder openssh-server
+          dbus-run-session -- bash packaging/flatpak/build.sh
           dbus-run-session -- bash packaging/flatpak/smoke.sh
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Linux'

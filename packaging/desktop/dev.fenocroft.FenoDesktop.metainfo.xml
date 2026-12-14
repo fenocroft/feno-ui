@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>dev.fenocroft.FenoDesktop</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <name>FenoCroft</name>
+  <summary>Native client for local and remote FenoCroft agent daemons</summary>
+  <description>
+    <p>
+      FenoCroft Desktop connects to local and remote fenod agent daemons over
+      Unix sockets, SSH tunnels, or HTTPS. Inspect live runs, review and approve
+      tool actions, monitor activity streams, and manage daemon settings from a
+      single multi-daemon workspace.
+    </p>
+  </description>
+  <launchable type="desktop-id">dev.fenocroft.FenoDesktop.desktop</launchable>
+  <developer id="dev.fenocroft">
+    <name>FenoCroft</name>
+  </developer>
+  <url type="homepage">https://fenocroft.dev/</url>
+  <url type="vcs-browser">https://github.com/fenocroft/feno-ui</url>
+  <url type="bugtracker">https://github.com/fenocroft/feno-ui/issues</url>
+  <categories>
+    <category>Development</category>
+  </categories>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <content_rating type="oars-1.1" />
+</component>
