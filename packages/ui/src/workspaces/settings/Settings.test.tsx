@@ -10,7 +10,7 @@ type RequestArgs = Parameters<DaemonTransport["request"]>;
 
 function mountSettings(
   requestImpl: (...args: RequestArgs) => unknown,
-  section: "secrets" | "tokens",
+  section: "overview" | "setup" | "providers" | "agents" | "daemon" | "secrets" | "tokens",
   kind: DaemonConnectionSummary["kind"] = "browser_origin",
   role: "admin" | "viewer" = "admin",
 ) {
@@ -21,6 +21,7 @@ function mountSettings(
     info: {
       instance_id: "home", hostname: "home", version: "0.1.0", os: "linux", arch: "x86_64", uptime_ms: 1000,
       pending_approvals_count: 0, active_runs_count: 0, caller_role: role, token_budgets_per_agent: {},
+      setup_needed: false, restart_required: false, tcp_listening: false, supervised: false,
     },
   };
   const transport: DaemonTransport = {
@@ -30,7 +31,7 @@ function mountSettings(
   };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const root = createRootRoute();
-  const routeTree = root.addChildren((["secrets", "tokens"] as const).map((page) => createRoute({
+  const routeTree = root.addChildren((["overview", "setup", "providers", "agents", "daemon", "secrets", "tokens"] as const).map((page) => createRoute({
     getParentRoute: () => root,
     path: `/settings/${page}`,
     component: () => <Settings daemonId={daemon.id} transport={transport} daemons={[daemon]} section={page} />,
@@ -139,5 +140,65 @@ describe("Daemon settings", () => {
     expect(await screen.findByText("Revoked")).toBeInTheDocument();
     await waitFor(() => expect(request).toHaveBeenCalledWith("remote", "DELETE", "/v1/auth/tokens/token-id"));
     expect(request.mock.calls.some(([, method]) => method === "POST")).toBe(false);
+  });
+
+  it("guides admins through the setup wizard from doctor check to provider and agent creation", async () => {
+    const emptyConfig = {
+      daemon: {
+        config_path: "/home/u/.config/feno/fenod.toml",
+        control_unix_socket: "/run/user/1000/feno/control.sock",
+        control_tcp_bind: null,
+        control_bearer_token_env: null,
+        webhook_secret_env: null,
+        public_webhook_base_url: null,
+        routines_dir: "/home/u/.config/feno/routines",
+        state_db: "/home/u/.local/share/feno/state.db",
+        mirror_dir: "/home/u/.local/share/feno/mirrors",
+        worktree_dir: "/home/u/.local/share/feno/worktrees",
+        socket_dir: "/run/user/1000/feno",
+      },
+      providers: [],
+      models: [],
+      agents: [],
+      chat: { status_edit_interval_ms: 1500, diff_preview_max_chars: 3000, approvers: [], steerers: [], viewers: [] },
+      setup_needed: true,
+      restart_required: false,
+      supervised: true,
+    };
+    const { request } = mountSettings((_daemon, method, path) => {
+      if (path === "/v1/doctor") {
+        return {
+          ok: true,
+          recommended_croft_kind: "native",
+          checks: [{ name: "native_sandbox", status: "ok", detail: "bwrap ready" }],
+        };
+      }
+      if (path === "/v1/config") return emptyConfig;
+      if (method === "POST" && path === "/v1/config/providers/test") {
+        return { reachable: true, status_code: 200, latency_ms: 12, models: ["qwen3:30b"], message: "Connected (HTTP 200, 12ms) — discovered 1 model(s)." };
+      }
+      if (method === "PUT") return { ...emptyConfig, setup_needed: false };
+      if (path === "/v1/plugins/catalog") return { plugins: [] };
+      return {};
+    }, "setup");
+
+    const user = userEvent.setup();
+    expect(await screen.findByText("bwrap ready")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Continue to AI provider" }));
+    await user.click(screen.getByRole("button", { name: /Test connection/ }));
+    expect(await screen.findByText(/discovered 1 model/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save provider & continue" }));
+    await waitFor(() => expect(request).toHaveBeenCalledWith(
+      "origin", "PUT", "/v1/config/providers/ollama", expect.objectContaining({ protocol: "openai_chat" }),
+    ));
+    await waitFor(() => expect(request).toHaveBeenCalledWith(
+      "origin", "PUT", "/v1/config/models/primary", expect.objectContaining({ provider: "ollama", model: "qwen3:30b" }),
+    ));
+    expect(await screen.findByRole("button", { name: "Create agent & continue" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Create agent & continue" }));
+    await waitFor(() => expect(request).toHaveBeenCalledWith(
+      "origin", "PUT", "/v1/config/agents/workstation", expect.objectContaining({ croft_kind: "native" }),
+    ));
+    expect(await screen.findByText(/Your daemon is configured and live/)).toBeInTheDocument();
   });
 });

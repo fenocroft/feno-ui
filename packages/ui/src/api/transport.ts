@@ -37,6 +37,14 @@ export interface NewDaemonProfileInput {
   transport: ProfileTransport;
 }
 
+export interface LocalDaemonStatus {
+  fenoInstalled: boolean;
+  fenodInstalled: boolean;
+  socketPath: string;
+  socketPresent: boolean;
+  canManageService: boolean;
+}
+
 export interface BrowserSession {
   csrf_token: string | null;
   role: CallerRole;
@@ -53,7 +61,7 @@ const EVENT_TYPES = [
   "run.created", "run.updated", "run.finished",
   "run.step_started", "run.step_delta", "run.step_completed",
   "approval.created", "approval.decided", "routine.updated", "routine.batch_staged",
-  "plugin.health_changed", "memory.quarantined", "resync_required",
+  "plugin.health_changed", "memory.quarantined", "config.updated", "resync_required",
 ] as const satisfies ReadonlyArray<UiSseEvent["type"]>;
 
 function assertApiPath(path: string) {
@@ -273,6 +281,14 @@ export class TauriHubTransport implements DaemonTransport {
 
   setKeepInTray(enabled: boolean) {
     return this.invoke<void>("hub_set_keep_in_tray", { enabled });
+  }
+
+  getLocalDaemonStatus() {
+    return this.invoke<LocalDaemonStatus>("hub_local_daemon_status");
+  }
+
+  startLocalDaemon() {
+    return this.invoke<string>("hub_start_local_daemon");
   }
 
   subscribeEvents(

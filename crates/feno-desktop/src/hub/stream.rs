@@ -24,6 +24,7 @@ const EVENT_NAMES: &[&str] = &[
     "routine.batch_staged",
     "plugin.health_changed",
     "memory.quarantined",
+    "config.updated",
 ];
 
 pub(super) async fn worker(
