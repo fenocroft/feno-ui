@@ -12,6 +12,8 @@ fn main() {
             "hub_set_keep_in_tray",
             "hub_get_keep_in_tray",
             "hub_take_navigation",
+            "hub_local_daemon_status",
+            "hub_start_local_daemon",
         ]),
     ))
     .expect("build Tauri command permissions");

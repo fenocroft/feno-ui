@@ -145,8 +145,10 @@ fn hub_local_daemon_status() -> LocalDaemonStatus {
 }
 
 #[tauri::command]
-async fn hub_start_local_daemon() -> Result<String, HubError> {
-    start_local_daemon().await
+async fn hub_start_local_daemon(hub: State<'_, Hub>) -> Result<String, HubError> {
+    let msg = start_local_daemon().await?;
+    hub.reconnect_local_unix().await;
+    Ok(msg)
 }
 
 fn show(app: &AppHandle) {

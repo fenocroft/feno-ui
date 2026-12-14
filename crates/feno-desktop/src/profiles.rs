@@ -262,6 +262,11 @@ pub async fn start_local_daemon() -> Result<String, HubError> {
             },
         ));
     }
+    let socket = default_socket();
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !socket.exists() && tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    }
     let msg = String::from_utf8_lossy(&output.stdout).trim().to_string();
     Ok(if msg.is_empty() {
         "Local FenoCroft daemon started.".to_string()

@@ -752,3 +752,43 @@ asyncio.run(serve())
     fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
     executable
 }
+
+#[test]
+fn tauri_commands_have_manifest_and_capability_permissions() {
+    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let main_rs = fs::read_to_string(manifest_dir.join("src/main.rs")).unwrap();
+    let build_rs = fs::read_to_string(manifest_dir.join("build.rs")).unwrap();
+    let capability_raw =
+        fs::read_to_string(manifest_dir.join("capabilities/default.json")).unwrap();
+    let capability: Value = serde_json::from_str(&capability_raw).unwrap();
+    let permissions: Vec<&str> = capability["permissions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+
+    let handler_start = main_rs
+        .find("tauri::generate_handler![")
+        .expect("generate_handler! in main.rs");
+    let handler_rest = &main_rs[handler_start + "tauri::generate_handler![".len()..];
+    let handler_end = handler_rest.find("])").expect("closing ])");
+    let commands: Vec<&str> = handler_rest[..handler_end]
+        .split(',')
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .collect();
+    assert!(!commands.is_empty());
+
+    for cmd in commands {
+        assert!(
+            build_rs.contains(&format!("\"{cmd}\"")),
+            "command `{cmd}` missing from build.rs AppManifest::commands"
+        );
+        let perm = format!("allow-{}", cmd.replace('_', "-"));
+        assert!(
+            permissions.contains(&perm.as_str()),
+            "permission `{perm}` for command `{cmd}` missing from capabilities/default.json"
+        );
+    }
+}
