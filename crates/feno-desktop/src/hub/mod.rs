@@ -475,6 +475,26 @@ impl Hub {
         })
     }
 
+    pub async fn reconnect_local_unix(&self) {
+        let entries: Vec<Arc<Entry>> = {
+            let state = self.0.state.lock().expect("hub state");
+            state
+                .entries
+                .values()
+                .filter(|entry| {
+                    entry.profile.enabled
+                        && matches!(entry.profile.transport, Transport::Unix { .. })
+                        && entry.summary().status != Status::Connected
+                })
+                .cloned()
+                .collect()
+        };
+        for entry in entries {
+            entry.stop_worker().await;
+            self.start_worker(&entry, None, false);
+        }
+    }
+
     pub async fn shutdown(&self) {
         self.0.cancel.cancel();
         let _mutation = self.0.mutation.lock().await;

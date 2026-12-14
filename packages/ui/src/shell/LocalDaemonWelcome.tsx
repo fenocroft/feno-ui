@@ -45,6 +45,21 @@ export default function LocalDaemonWelcome({
           <h2>Local daemon</h2>
           {localStatus.isPending ? (
             <p className="muted" role="status">Checking local installation…</p>
+          ) : localStatus.isError ? (
+            <>
+              <p role="alert" className="notice notice-danger">
+                Could not inspect the local daemon installation: {localStatus.error.message}
+              </p>
+              <div className="cluster">
+                <button
+                  type="button"
+                  className="button button-ghost"
+                  onClick={() => void localStatus.refetch()}
+                >
+                  <RefreshCw size={15} aria-hidden="true" /> Retry check
+                </button>
+              </div>
+            </>
           ) : info?.fenoInstalled ? (
             <>
               <p className="muted">
