@@ -52,14 +52,21 @@ Refresh generated REST and SSE types from a sibling `feno-agent` checkout before
 (cd ../feno-agent && cargo run -p xtask -- export-ui-types --out ../feno-ui/packages/ui/src/api/feno-api-types.ts)
 ```
 
-For local Linux packages, build the UI, run `cargo build --locked --release -p feno-desktop`, then `bash packaging/package.sh` with nFPM 2.45, `jq` and `desktop-file-validate` on PATH. Outputs land in `target/packages/`. The Flatpak manifest takes a prebuilt binary for the current architecture:
+For local Linux packages, build the UI, run `cargo build --locked --release -p feno-desktop`, then `bash packaging/package.sh` with nFPM 2.45, `jq` and `desktop-file-validate` on PATH. Outputs land in `target/packages/`. To build a single-file `.flatpak` bundle for the current architecture into `target/packages/`:
 
 ```sh
-flatpak-builder --user --install --force-clean target/flatpak-build packaging/flatpak/dev.fenocroft.FenoDesktop.yml
+bash packaging/flatpak/build.sh
+flatpak install --user target/packages/feno-desktop-*-"$(uname -m)".flatpak
+```
+
+Or install directly from the Flatpak manifest:
+
+```sh
+flatpak-builder --user --install --force-clean --state-dir=target/flatpak-state target/flatpak-build packaging/flatpak/dev.fenocroft.FenoDesktop.yml
 ```
 
 Use GNOME Platform and SDK 50. The runtime includes OpenSSH. Flatpak shares the SSH agent and reads only `~/.ssh/config` and `~/.ssh/known_hosts` from the host SSH directory. Use `ssh-add` and connect once on the host before connecting in the app. Profiles that depend on separate `Include` files or local private keys should use the native packages.
 
 The UI logo is the transparent `assets/fenocroft.webp` from fenocroft.dev. Replace `packages/ui/public/fenocroft.webp` and run `bash packaging/icons.sh` with ImageMagick to refresh the desktop icons.
 
-Publish the UI tag before the corresponding agent tag. The UI workflow checks macOS compilation, builds Linux amd64 and arm64 packages, and publishes the browser distribution, API types and `SHA256SUMS`. The Pages dispatch requires `FENOCROFT_PAGES_DISPATCH_TOKEN`. The agent workflow checks the matching release's checksums and API types before compiling `fenod`.
+Publish the UI tag before the corresponding agent tag. The UI workflow checks macOS compilation, builds Linux amd64 and arm64 `.deb`, `.rpm`, and `.flatpak` packages, and publishes the browser distribution, API types and `SHA256SUMS`. The Pages dispatch requires `FENOCROFT_PAGES_DISPATCH_TOKEN`. The agent workflow checks the matching release's checksums and API types before compiling `fenod`.
