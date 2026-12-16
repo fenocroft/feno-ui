@@ -3,6 +3,9 @@ import { Link } from "@tanstack/react-router";
 import { CheckCircle2, Plug, Sparkles, TestTube2 } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import type {
+  AcpProviderDto,
+  AcpSandboxMode,
+  AcpTransportKind,
   CatalogPlugin,
   DaemonConfigResponse,
   DoctorResponse,
@@ -10,6 +13,7 @@ import type {
 } from "../../api/feno-api-types";
 import { daemonListKey } from "../../api/sse-sync";
 import type { DaemonTransport } from "../../api/transport";
+import AcpRegistryBrowser, { type SelectedRegistryAgent } from "./AcpRegistryBrowser";
 
 interface Props {
   daemonId: string;
@@ -21,12 +25,24 @@ interface Props {
 interface Preset {
   id: string;
   label: string;
-  protocol: "openai_chat" | "openai_responses" | "anthropic_messages";
+  protocol: "openai_chat" | "openai_responses" | "anthropic_messages" | "acp";
   baseUrl: string;
   apiKeyEnv: string;
   needsKey: boolean;
   defaultModel: string;
   maxContext: number;
+  acp?: {
+    transport: AcpTransportKind;
+    command?: string;
+    args?: string;
+    upstreamUrl?: string;
+    upstreamAuthHeader?: string;
+    upstreamEnvUrlVar?: string;
+    upstreamEnvKeyVar?: string;
+    configHostPath?: string;
+    configGuestPath?: string;
+    suggestedDomains?: string;
+  };
 }
 
 const PRESETS: Preset[] = [
@@ -69,6 +85,117 @@ const PRESETS: Preset[] = [
     needsKey: true,
     defaultModel: "gpt-4.1",
     maxContext: 128000,
+  },
+  {
+    id: "claude_acp",
+    label: "Claude Code (ACP)",
+    protocol: "acp",
+    baseUrl: "",
+    apiKeyEnv: "ANTHROPIC_API_KEY",
+    needsKey: false,
+    defaultModel: "default",
+    maxContext: 200000,
+    acp: {
+      transport: "stdio",
+      command: "claude-agent-acp",
+      args: "",
+      upstreamUrl: "https://api.anthropic.com",
+      upstreamAuthHeader: "x-api-key",
+      upstreamEnvUrlVar: "ANTHROPIC_BASE_URL",
+      upstreamEnvKeyVar: "ANTHROPIC_API_KEY",
+      configHostPath: "~/.claude",
+      configGuestPath: "/tmp/feno-home/.claude",
+      suggestedDomains: "api.anthropic.com, claude.ai",
+    },
+  },
+  {
+    id: "codex_acp",
+    label: "Codex (ACP)",
+    protocol: "acp",
+    baseUrl: "",
+    apiKeyEnv: "OPENAI_API_KEY",
+    needsKey: false,
+    defaultModel: "default",
+    maxContext: 200000,
+    acp: {
+      transport: "stdio",
+      command: "codex-acp",
+      args: "",
+      upstreamUrl: "https://api.openai.com/v1",
+      upstreamAuthHeader: "authorization",
+      upstreamEnvUrlVar: "OPENAI_BASE_URL",
+      upstreamEnvKeyVar: "OPENAI_API_KEY",
+      configHostPath: "~/.codex",
+      configGuestPath: "/tmp/feno-home/.codex",
+      suggestedDomains: "api.openai.com, chatgpt.com",
+    },
+  },
+  {
+    id: "gemini_acp",
+    label: "Gemini CLI (ACP)",
+    protocol: "acp",
+    baseUrl: "",
+    apiKeyEnv: "GEMINI_API_KEY",
+    needsKey: false,
+    defaultModel: "default",
+    maxContext: 200000,
+    acp: {
+      transport: "stdio",
+      command: "gemini",
+      args: "--acp",
+      upstreamUrl: "https://generativelanguage.googleapis.com",
+      upstreamAuthHeader: "x-goog-api-key",
+      upstreamEnvUrlVar: "GOOGLE_GEMINI_BASE_URL",
+      upstreamEnvKeyVar: "GEMINI_API_KEY",
+      configHostPath: "~/.gemini",
+      configGuestPath: "/tmp/feno-home/.gemini",
+      suggestedDomains: "generativelanguage.googleapis.com, oauth2.googleapis.com, cloudcode-pa.googleapis.com",
+    },
+  },
+  {
+    id: "opencode_acp",
+    label: "OpenCode (ACP)",
+    protocol: "acp",
+    baseUrl: "",
+    apiKeyEnv: "",
+    needsKey: false,
+    defaultModel: "default",
+    maxContext: 200000,
+    acp: {
+      transport: "stdio",
+      command: "opencode",
+      args: "acp",
+      configHostPath: "~/.local/share/opencode",
+      configGuestPath: "/tmp/feno-home/.local/share/opencode",
+    },
+  },
+  {
+    id: "custom_acp",
+    label: "Custom ACP (stdio)",
+    protocol: "acp",
+    baseUrl: "",
+    apiKeyEnv: "",
+    needsKey: false,
+    defaultModel: "default",
+    maxContext: 200000,
+    acp: {
+      transport: "stdio",
+      command: "",
+      args: "",
+    },
+  },
+  {
+    id: "remote_acp",
+    label: "Remote ACP Server",
+    protocol: "acp",
+    baseUrl: "wss://127.0.0.1:8787/acp",
+    apiKeyEnv: "FENO_REMOTE_ACP_TOKEN",
+    needsKey: false,
+    defaultModel: "default",
+    maxContext: 200000,
+    acp: {
+      transport: "websocket",
+    },
   },
   {
     id: "custom",
@@ -115,6 +242,17 @@ export default function SetupWizard({ daemonId, transport, admin, search }: Prop
   const [modelProfileId, setModelProfileId] = useState<string>("primary");
   const [modelId, setModelId] = useState<string>(initialPreset.defaultModel);
   const [maxContext, setMaxContext] = useState<number>(initialPreset.maxContext);
+  const [acpTransport, setAcpTransport] = useState<AcpTransportKind>("stdio");
+  const [acpAuthMode, setAcpAuthMode] = useState<"croft_proxy" | "croft_mount" | "host">("croft_proxy");
+  const [acpCommand, setAcpCommand] = useState("claude-agent-acp");
+  const [acpArgs, setAcpArgs] = useState("");
+  const [acpUpstreamUrl, setAcpUpstreamUrl] = useState("https://api.anthropic.com");
+  const [acpUpstreamAuthHeader, setAcpUpstreamAuthHeader] = useState("x-api-key");
+  const [acpUpstreamEnvUrlVar, setAcpUpstreamEnvUrlVar] = useState("ANTHROPIC_BASE_URL");
+  const [acpUpstreamEnvKeyVar, setAcpUpstreamEnvKeyVar] = useState("ANTHROPIC_API_KEY");
+  const [acpConfigHostPath, setAcpConfigHostPath] = useState("~/.claude");
+  const [acpConfigGuestPath, setAcpConfigGuestPath] = useState("/tmp/feno-home/.claude");
+  const [acpAllowCredsAck, setAcpAllowCredsAck] = useState(false);
   const [probeResult, setProbeResult] = useState<TestProviderResponse>();
   const [probeError, setProbeError] = useState<string>();
   const [providerBusy, setProviderBusy] = useState(false);
@@ -148,9 +286,57 @@ export default function SetupWizard({ daemonId, transport, admin, search }: Prop
     setApiKeyEnv(preset.apiKeyEnv);
     setModelId(preset.defaultModel);
     setMaxContext(preset.maxContext);
+    if (preset.acp) {
+      setAcpTransport(preset.acp.transport);
+      setAcpCommand(preset.acp.command ?? "");
+      setAcpArgs(preset.acp.args ?? "");
+      setAcpUpstreamUrl(preset.acp.upstreamUrl ?? "");
+      setAcpUpstreamAuthHeader(preset.acp.upstreamAuthHeader ?? "");
+      setAcpUpstreamEnvUrlVar(preset.acp.upstreamEnvUrlVar ?? "");
+      setAcpUpstreamEnvKeyVar(preset.acp.upstreamEnvKeyVar ?? "");
+      setAcpConfigHostPath(preset.acp.configHostPath ?? "");
+      setAcpConfigGuestPath(preset.acp.configGuestPath ?? "");
+      setAcpAllowCredsAck(false);
+      setAcpAuthMode(
+        preset.acp.transport === "stdio"
+          ? preset.acp.upstreamUrl || !preset.acp.configHostPath
+            ? "croft_proxy"
+            : "croft_mount"
+          : "host",
+      );
+      if (preset.acp.suggestedDomains && !allowDomains.includes(preset.acp.suggestedDomains)) {
+        setAllowDomains((cur) => `${cur}, ${preset.acp!.suggestedDomains}`);
+      }
+    }
     setProbeResult(undefined);
     setProbeError(undefined);
     setProviderError(undefined);
+  }
+
+  function buildWizardAcp(): AcpProviderDto {
+    const isStdio = acpTransport === "stdio";
+    const sandbox: AcpSandboxMode = isStdio && acpAuthMode !== "host" ? "croft" : "host";
+    const useProxy = isStdio && acpAuthMode === "croft_proxy" && Boolean(acpUpstreamUrl.trim());
+    return {
+      transport: acpTransport,
+      sandbox,
+      command: isStdio ? acpCommand.trim() || undefined : undefined,
+      args: isStdio ? acpArgs.trim().split(/\s+/).filter(Boolean) : [],
+      env_passthrough: isStdio && sandbox === "host" ? ["PATH", "HOME", "XDG_CONFIG_HOME"] : [],
+      env_from_host: {},
+      allow_credentials_in_croft: isStdio && acpAuthMode === "croft_mount" && acpAllowCredsAck,
+      config_mounts:
+        isStdio && acpAuthMode === "croft_mount" && acpConfigHostPath.trim()
+          ? [{ host_path: acpConfigHostPath.trim(), guest_path: acpConfigGuestPath.trim(), readonly: false }]
+          : [],
+      ro_mounts: [],
+      upstream_url: useProxy ? acpUpstreamUrl.trim() : undefined,
+      upstream_auth_header: useProxy ? acpUpstreamAuthHeader.trim() || undefined : undefined,
+      upstream_env_url_var: useProxy ? acpUpstreamEnvUrlVar.trim() || undefined : undefined,
+      upstream_env_key_var: useProxy ? acpUpstreamEnvKeyVar.trim() || undefined : undefined,
+      expose_mcp_bridge: isStdio,
+      config_options: {},
+    };
   }
 
   async function testConnection() {
@@ -163,9 +349,10 @@ export default function SetupWizard({ daemonId, transport, admin, search }: Prop
         "/v1/config/providers/test",
         {
           protocol,
-          base_url: baseUrl.trim(),
+          base_url: protocol === "acp" && acpTransport === "stdio" ? "" : baseUrl.trim(),
           api_key_env: apiKeyEnv.trim() || undefined,
           api_key: apiKey.trim() || undefined,
+          acp: protocol === "acp" ? buildWizardAcp() : undefined,
         },
       );
       setProbeResult(res);
@@ -181,6 +368,10 @@ export default function SetupWizard({ daemonId, transport, admin, search }: Prop
   async function saveProviderAndModel(event: FormEvent) {
     event.preventDefault();
     if (!admin || providerBusy) return;
+    if (protocol === "acp" && acpTransport === "stdio" && acpAuthMode === "croft_mount" && !acpAllowCredsAck) {
+      setProviderError("Please acknowledge the Zero Secrets policy bypass to mount an agent config directory in the croft.");
+      return;
+    }
     setProviderError(undefined);
     const trimmedKey = apiKey.trim();
     setApiKey("");
@@ -192,11 +383,12 @@ export default function SetupWizard({ daemonId, transport, admin, search }: Prop
         `/v1/config/providers/${encodeURIComponent(providerId.trim())}`,
         {
           protocol,
-          base_url: baseUrl.trim(),
+          base_url: protocol === "acp" && acpTransport === "stdio" ? "" : baseUrl.trim(),
           api_key_env: apiKeyEnv.trim() || undefined,
           api_key: trimmedKey || undefined,
           max_concurrency: 2,
           enable_explicit_cache_breakpoints: protocol === "anthropic_messages",
+          acp: protocol === "acp" ? buildWizardAcp() : undefined,
         },
       );
       await transport.request<DaemonConfigResponse>(
@@ -376,6 +568,44 @@ export default function SetupWizard({ daemonId, transport, admin, search }: Prop
             ))}
           </div>
 
+          {protocol === "acp" && acpTransport === "stdio" && (
+            <AcpRegistryBrowser
+              daemonId={daemonId}
+              transport={transport}
+              admin={admin}
+              defaultOpen={presetId !== "custom_acp"}
+              onSelect={(sel: SelectedRegistryAgent) => {
+                setPresetId(sel.providerId);
+                setProviderId(sel.providerId);
+                setProtocol("acp");
+                setAcpTransport("stdio");
+                setAcpCommand(sel.command);
+                setAcpArgs(sel.args.join(" "));
+                setModelId("default");
+                if (sel.presetHint?.upstream_url) {
+                  setAcpAuthMode("croft_proxy");
+                  setApiKeyEnv(sel.presetHint.api_key_env ?? "");
+                  setAcpUpstreamUrl(sel.presetHint.upstream_url);
+                  setAcpUpstreamAuthHeader(sel.presetHint.upstream_auth_header ?? "");
+                  setAcpUpstreamEnvUrlVar(sel.presetHint.upstream_env_url_var ?? "");
+                  setAcpUpstreamEnvKeyVar(sel.presetHint.upstream_env_key_var ?? "");
+                } else {
+                  setAcpAuthMode("croft_proxy");
+                  setApiKeyEnv(sel.presetHint?.api_key_env ?? "");
+                  setAcpUpstreamUrl("");
+                }
+                if (sel.presetHint?.config_host_path) {
+                  setAcpConfigHostPath(sel.presetHint.config_host_path);
+                  const base = sel.presetHint.config_host_path.split("/").filter(Boolean).pop() ?? "agent";
+                  setAcpConfigGuestPath(`/tmp/feno-home/${base}`);
+                }
+                setAcpAllowCredsAck(false);
+                setProbeResult(undefined);
+                setProbeError(undefined);
+              }}
+            />
+          )}
+
           <div className="settings-grid">
             <label className="field">
               Provider ID
@@ -387,27 +617,88 @@ export default function SetupWizard({ daemonId, transport, admin, search }: Prop
                 <option value="openai_chat">OpenAI Chat Completions (Ollama, vLLM, llama.cpp)</option>
                 <option value="openai_responses">OpenAI Responses API</option>
                 <option value="anthropic_messages">Anthropic Messages API</option>
+                <option value="acp">Agent Client Protocol (ACP — Claude Code, Codex, Gemini, OpenCode, Remote)</option>
               </select>
             </label>
-            <label className="field">
-              Endpoint base URL
-              <input className="mono" required value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="http://127.0.0.1:11434/v1" />
-            </label>
-            <label className="field">
-              API key secret name (optional for local servers)
-              <input className="mono" value={apiKeyEnv} onChange={(e) => setApiKeyEnv(e.target.value)} placeholder="e.g. ANTHROPIC_API_KEY" />
-            </label>
-            <label className="field">
-              API key value (write-only, stored in secrets vault)
-              <input
-                type="password"
-                autoComplete="off"
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                placeholder="Leave blank if using a local endpoint or existing env var"
-              />
-            </label>
+            {protocol === "acp" && (
+              <label className="field">
+                ACP transport
+                <select value={acpTransport} onChange={(e) => setAcpTransport(e.target.value as AcpTransportKind)}>
+                  <option value="stdio">stdio (Local ACP CLI)</option>
+                  <option value="websocket">websocket (Remote ws:// or wss://)</option>
+                  <option value="http">http (Remote Streamable HTTP+SSE)</option>
+                </select>
+              </label>
+            )}
+            {!(protocol === "acp" && acpTransport === "stdio") && (
+              <label className="field">
+                {protocol === "acp" ? "ACP endpoint URL" : "Endpoint base URL"}
+                <input className="mono" required value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="http://127.0.0.1:11434/v1" />
+              </label>
+            )}
+            {protocol === "acp" && acpTransport === "stdio" && (
+              <>
+                <label className="field">
+                  ACP command
+                  <input className="mono" required value={acpCommand} onChange={(e) => setAcpCommand(e.target.value)} placeholder="e.g. agy, claude-agent-acp, opencode" />
+                </label>
+                <label className="field">
+                  Arguments (space-separated)
+                  <input className="mono" value={acpArgs} onChange={(e) => setAcpArgs(e.target.value)} placeholder="e.g. acp or --acp" />
+                </label>
+                <label className="field">
+                  Sandbox &amp; auth mode
+                  <select value={acpAuthMode} onChange={(e) => setAcpAuthMode(e.target.value as "croft_proxy" | "croft_mount" | "host")}>
+                    <option value="croft_proxy">Croft sandbox + Host API-key proxy (Zero Secrets)</option>
+                    <option value="croft_mount">Croft sandbox + Mount agent config dir (Subscription — Policy Bypass)</option>
+                    <option value="host">Host process (Advisory policy)</option>
+                  </select>
+                </label>
+              </>
+            )}
+            {(!(protocol === "acp" && acpTransport === "stdio") || acpAuthMode === "croft_proxy") && (
+              <>
+                <label className="field">
+                  API key secret name (optional for local servers)
+                  <input className="mono" value={apiKeyEnv} onChange={(e) => setApiKeyEnv(e.target.value)} placeholder="e.g. ANTHROPIC_API_KEY" />
+                </label>
+                <label className="field">
+                  API key value (write-only, stored in secrets vault)
+                  <input
+                    type="password"
+                    autoComplete="off"
+                    value={apiKey}
+                    onChange={(e) => setApiKey(e.target.value)}
+                    placeholder="Leave blank if using a local endpoint or existing env var"
+                  />
+                </label>
+              </>
+            )}
           </div>
+
+          {protocol === "acp" && acpTransport === "stdio" && acpAuthMode === "croft_mount" && (
+            <div className="stack">
+              <p role="alert" className="notice notice-danger">
+                <strong>Policy bypass warning:</strong> Mounting <code>{acpConfigHostPath || "~/.claude"}</code>{" "}
+                into the croft exposes your subscription credentials inside the sandbox, bypassing FenoCroft&apos;s{" "}
+                <em>Zero Secrets in the Croft</em> policy.
+              </p>
+              <div className="settings-grid">
+                <label className="field">
+                  Agent config host path
+                  <input className="mono" required value={acpConfigHostPath} onChange={(e) => setAcpConfigHostPath(e.target.value)} />
+                </label>
+                <label className="field">
+                  Guest mount path
+                  <input className="mono" value={acpConfigGuestPath} onChange={(e) => setAcpConfigGuestPath(e.target.value)} />
+                </label>
+              </div>
+              <label className="cluster">
+                <input type="checkbox" checked={acpAllowCredsAck} onChange={(e) => setAcpAllowCredsAck(e.target.checked)} />
+                I understand this mounts provider credentials/tokens into the croft sandbox, bypassing FenoCroft&apos;s Zero Secrets policy.
+              </label>
+            </div>
+          )}
 
           <div className="cluster">
             <button type="button" className="button button-ghost" onClick={() => void testConnection()}>
@@ -438,7 +729,7 @@ export default function SetupWizard({ daemonId, transport, admin, search }: Prop
             </label>
             <label className="field">
               Context window (tokens)
-              <input type="number" min={1024} step={1024} value={maxContext} onChange={(e) => setMaxContext(Number(e.target.value))} />
+              <input type="number" min={1024} step={1} value={maxContext} onChange={(e) => setMaxContext(Number(e.target.value))} />
             </label>
           </div>
 

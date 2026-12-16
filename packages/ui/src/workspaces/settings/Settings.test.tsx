@@ -201,4 +201,251 @@ describe("Daemon settings", () => {
     ));
     expect(await screen.findByText(/Your daemon is configured and live/)).toBeInTheDocument();
   });
+
+  it("enforces explicit policy-bypass acknowledgement for croft ACP config mounts", async () => {
+    const baseConfig = {
+      daemon: {
+        config_path: "/home/u/.config/feno/fenod.toml",
+        control_unix_socket: "/run/user/1000/feno/control.sock",
+        control_tcp_bind: null,
+        control_bearer_token_env: null,
+        webhook_secret_env: null,
+        public_webhook_base_url: null,
+        routines_dir: "/home/u/.config/feno/routines",
+        state_db: "/home/u/.local/share/feno/state.db",
+        mirror_dir: "/home/u/.local/share/feno/mirrors",
+        worktree_dir: "/home/u/.local/share/feno/worktrees",
+        socket_dir: "/run/user/1000/feno",
+      },
+      providers: [],
+      models: [],
+      agents: [],
+      chat: { status_edit_interval_ms: 1500, diff_preview_max_chars: 3000, approvers: [], steerers: [], viewers: [] },
+      setup_needed: false,
+      restart_required: false,
+      supervised: true,
+    };
+
+    const { request } = mountSettings((_daemon, method, path) => {
+      if (path === "/v1/config") return baseConfig;
+      if (path === "/v1/acp/registry") {
+        return { version: "1.0.0", source: "cache", fetched_at_ms: 1700000000000, agents: [] };
+      }
+      if (method === "PUT") return baseConfig;
+      return {};
+    }, "providers");
+
+    const user = userEvent.setup();
+    await screen.findByText("AI model providers");
+
+    await user.type(screen.getByLabelText("Provider ID"), "claude_sub");
+    await user.selectOptions(screen.getByLabelText("Protocol"), "acp");
+    await user.selectOptions(
+      screen.getByLabelText("Sandbox & credential mode"),
+      "croft_mount",
+    );
+
+    expect(screen.getByText(/Policy bypass warning/)).toBeInTheDocument();
+
+    // Saving without acknowledging the bypass must be blocked client-side.
+    await user.click(screen.getByRole("button", { name: "Save provider" }));
+    expect(await screen.findByText(/explicitly acknowledge the Zero Secrets policy bypass/i)).toBeInTheDocument();
+    expect(request).not.toHaveBeenCalledWith(
+      "origin",
+      "PUT",
+      "/v1/config/providers/claude_sub",
+      expect.anything(),
+    );
+
+    // Acknowledge and save.
+    await user.click(screen.getByLabelText(/I understand this mounts provider credentials/i));
+    await user.click(screen.getByRole("button", { name: "Save provider" }));
+
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith(
+        "origin",
+        "PUT",
+        "/v1/config/providers/claude_sub",
+        expect.objectContaining({
+          protocol: "acp",
+          acp: expect.objectContaining({
+            transport: "stdio",
+            sandbox: "croft",
+            allow_credentials_in_croft: true,
+            config_mounts: [
+              expect.objectContaining({ host_path: "~/.claude", readonly: false }),
+            ],
+          }),
+        }),
+      ),
+    );
+  });
+
+  it("installs an ACP adapter from the official registry and populates the provider form", async () => {
+    const baseConfig = {
+      daemon: {
+        config_path: "/home/u/.config/feno/fenod.toml",
+        control_unix_socket: "/run/user/1000/feno/control.sock",
+        control_tcp_bind: null,
+        control_bearer_token_env: null,
+        webhook_secret_env: null,
+        public_webhook_base_url: null,
+        routines_dir: "/home/u/.config/feno/routines",
+        state_db: "/home/u/.local/share/feno/state.db",
+        mirror_dir: "/home/u/.local/share/feno/mirrors",
+        worktree_dir: "/home/u/.local/share/feno/worktrees",
+        socket_dir: "/run/user/1000/feno",
+      },
+      providers: [],
+      models: [],
+      agents: [],
+      chat: { status_edit_interval_ms: 1500, diff_preview_max_chars: 3000, approvers: [], steerers: [], viewers: [] },
+      setup_needed: false,
+      restart_required: false,
+      supervised: true,
+    };
+
+    const { request } = mountSettings((_daemon, method, path) => {
+      if (path === "/v1/config") return baseConfig;
+      if (path === "/v1/acp/registry") {
+        return {
+          version: "1.0.0",
+          source: "remote",
+          fetched_at_ms: 1700000000000,
+          agents: [
+            {
+              id: "claude-acp",
+              name: "Claude Agent",
+              version: "0.25.0",
+              description: "ACP adapter for Claude Code",
+              supported_methods: ["binary", "npx"],
+              installed: false,
+              installed_args: [],
+              preset_hint: {
+                api_key_env: "ANTHROPIC_API_KEY",
+                upstream_url: "https://api.anthropic.com",
+                upstream_auth_header: "x-api-key",
+                upstream_env_url_var: "ANTHROPIC_BASE_URL",
+                upstream_env_key_var: "ANTHROPIC_API_KEY",
+                config_host_path: "~/.claude",
+              },
+            },
+          ],
+        };
+      }
+      if (method === "POST" && path === "/v1/acp/registry/claude-acp/install") {
+        return {
+          id: "claude-acp",
+          name: "Claude Agent",
+          version: "0.25.0",
+          method: "binary",
+          install_dir: "/home/u/.local/share/feno/acp/claude-acp/0.25.0",
+          command: "/home/u/.local/share/feno/acp/claude-acp/0.25.0/claude-agent-acp",
+          args: [],
+          env: {},
+          suggested_acp: {
+            transport: "stdio",
+            sandbox: "croft",
+            command: "/home/u/.local/share/feno/acp/claude-acp/0.25.0/claude-agent-acp",
+            args: [],
+            env_passthrough: [],
+            env_from_host: {},
+            allow_credentials_in_croft: false,
+            config_mounts: [],
+            ro_mounts: [],
+            config_options: {},
+          },
+          suggested_api_key_env: "ANTHROPIC_API_KEY",
+        };
+      }
+      return {};
+    }, "providers");
+
+    const user = userEvent.setup();
+    await screen.findByText("AI model providers");
+    await user.selectOptions(screen.getByLabelText("Protocol"), "acp");
+
+    expect(await screen.findByText("Claude Agent")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Install adapter/i }));
+
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith(
+        "origin",
+        "POST",
+        "/v1/acp/registry/claude-acp/install",
+        { method: "auto" },
+      ),
+    );
+    expect(screen.getByLabelText("ACP command")).toHaveValue(
+      "/home/u/.local/share/feno/acp/claude-acp/0.25.0/claude-agent-acp",
+    );
+    expect(screen.getByLabelText("Provider ID")).toHaveValue("claude_acp");
+  });
+
+  it("supports Custom ACP (stdio) preset in SetupWizard with registry collapsed by default", async () => {
+    const emptyConfig = {
+      daemon: {
+        config_path: "/home/u/.config/feno/fenod.toml",
+        control_unix_socket: "/run/user/1000/feno/control.sock",
+        control_tcp_bind: null,
+        control_bearer_token_env: null,
+        webhook_secret_env: null,
+        public_webhook_base_url: null,
+        routines_dir: "/home/u/.config/feno/routines",
+        state_db: "/home/u/.local/share/feno/state.db",
+        mirror_dir: "/home/u/.local/share/feno/mirrors",
+        worktree_dir: "/home/u/.local/share/feno/worktrees",
+        socket_dir: "/run/user/1000/feno",
+      },
+      providers: [],
+      models: [],
+      agents: [],
+      chat: { status_edit_interval_ms: 1500, diff_preview_max_chars: 3000, approvers: [], steerers: [], viewers: [] },
+      setup_needed: true,
+      restart_required: false,
+      supervised: true,
+    };
+
+    const { request } = mountSettings((_daemon, method, path) => {
+      if (path === "/v1/doctor") {
+        return { ok: true, recommended_croft_kind: "native", checks: [{ name: "native_sandbox", status: "ok", detail: "bwrap ready" }] };
+      }
+      if (path === "/v1/config") return emptyConfig;
+      if (method === "PUT") return { ...emptyConfig, setup_needed: false };
+      return {};
+    }, "setup");
+
+    const user = userEvent.setup();
+    await screen.findByText("bwrap ready");
+    await user.click(screen.getByRole("button", { name: "Continue to AI provider" }));
+    await user.click(screen.getByRole("button", { name: "Custom ACP (stdio)" }));
+
+    // Registry starts collapsed so custom command entry is immediate.
+    expect(
+      screen.getByRole("button", { name: /Official ACP Registry \(optional\)/i }),
+    ).toHaveAttribute("aria-expanded", "false");
+
+    await user.clear(screen.getByLabelText("Provider ID"));
+    await user.type(screen.getByLabelText("Provider ID"), "agy");
+    await user.type(screen.getByLabelText("ACP command"), "agy");
+    await user.type(screen.getByLabelText("Arguments (space-separated)"), "acp");
+    await user.click(screen.getByRole("button", { name: "Save provider & continue" }));
+
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith(
+        "origin",
+        "PUT",
+        "/v1/config/providers/agy",
+        expect.objectContaining({
+          protocol: "acp",
+          acp: expect.objectContaining({
+            transport: "stdio",
+            sandbox: "croft",
+            command: "agy",
+            args: ["acp"],
+          }),
+        }),
+      ),
+    );
+  });
 });
