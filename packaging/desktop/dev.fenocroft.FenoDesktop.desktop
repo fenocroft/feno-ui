@@ -8,3 +8,4 @@ Terminal=false
 Categories=Development;
 MimeType=x-scheme-handler/feno;
 StartupNotify=true
+StartupWMClass=dev.fenocroft.FenoDesktop

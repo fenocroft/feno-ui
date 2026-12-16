@@ -448,4 +448,249 @@ describe("Daemon settings", () => {
       ),
     );
   });
+
+  it("auto-discovers provider models in ProvidersSettings and pre-fills model profiles without cross-provider leaks", async () => {
+    const cfg = {
+      daemon: {
+        config_path: "/home/u/.config/feno/fenod.toml",
+        control_unix_socket: "/run/user/1000/feno/control.sock",
+        control_tcp_bind: null,
+        control_bearer_token_env: null,
+        webhook_secret_env: null,
+        public_webhook_base_url: null,
+        routines_dir: "/home/u/.config/feno/routines",
+        state_db: "/home/u/.local/share/feno/state.db",
+        mirror_dir: "/home/u/.local/share/feno/mirrors",
+        worktree_dir: "/home/u/.local/share/feno/worktrees",
+        socket_dir: "/run/user/1000/feno",
+      },
+      providers: [
+        {
+          id: "ollama",
+          protocol: "openai_chat",
+          base_url: "http://127.0.0.1:11434/v1",
+          api_key_env: "",
+          api_key_configured: false,
+          max_concurrency: 2,
+          enable_explicit_cache_breakpoints: false,
+          extra_headers: {},
+        },
+        {
+          id: "anthropic",
+          protocol: "anthropic_messages",
+          base_url: "https://api.anthropic.com",
+          api_key_env: "ANTHROPIC_API_KEY",
+          api_key_configured: true,
+          max_concurrency: 2,
+          enable_explicit_cache_breakpoints: true,
+          extra_headers: {},
+        },
+      ],
+      models: [
+        {
+          id: "local_primary",
+          provider: "ollama",
+          model: "qwen3:30b",
+          max_context_tokens: 65536,
+          max_output_tokens: 4096,
+          temperature: 0,
+        },
+        {
+          id: "stale_profile",
+          provider: "ollama",
+          model: "removed-model",
+          max_context_tokens: 32768,
+          max_output_tokens: 4096,
+          temperature: 0,
+        },
+      ],
+      agents: [],
+      chat: { status_edit_interval_ms: 1500, diff_preview_max_chars: 3000, approvers: [], steerers: [], viewers: [] },
+      setup_needed: false,
+      restart_required: false,
+      supervised: true,
+    };
+
+    const discovery = {
+      providers: [
+        {
+          provider_id: "ollama",
+          protocol: "openai_chat",
+          reachable: true,
+          status_code: 200,
+          latency_ms: 6,
+          fetched_at_ms: 1700000000000,
+          cached: false,
+          models: [
+            { id: "qwen3:30b", context_window: 65536, is_default: false },
+          ],
+        },
+        {
+          provider_id: "anthropic",
+          protocol: "anthropic_messages",
+          reachable: true,
+          status_code: 200,
+          latency_ms: 35,
+          fetched_at_ms: 1700000000000,
+          cached: false,
+          models: [
+            {
+              id: "claude-sonnet-4-5",
+              display_name: "Claude Sonnet 4.5",
+              context_window: 200000,
+              max_output_tokens: 8192,
+              is_default: true,
+            },
+          ],
+        },
+      ],
+      profile_availability: {
+        local_primary: "available",
+        stale_profile: "unavailable",
+      },
+    };
+
+    mountSettings((_daemon, method, path) => {
+      if (method === "GET" && path === "/v1/config") return cfg;
+      if (method === "GET" && path === "/v1/models/discover") return discovery;
+      return cfg;
+    }, "providers");
+
+    const user = userEvent.setup();
+    expect(await screen.findByText("verified")).toBeInTheDocument();
+    expect(screen.getByText("not advertised by provider")).toBeInTheDocument();
+
+    // Expand the second provider (anthropic) and click Create profile.
+    const modelButtons = screen.getAllByRole("button", { name: /^Models$/i });
+    await user.click(modelButtons[1]!);
+    expect(await screen.findByText("Claude Sonnet 4.5")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Create profile" }));
+    expect(screen.getByLabelText("Profile ID")).toHaveValue("anthropic-claude-sonnet-4-5");
+    expect(screen.getByLabelText("Model ID")).toHaveValue("claude-sonnet-4-5");
+    expect(screen.getByLabelText("Context window (tokens)")).toHaveValue(200000);
+    expect(screen.getByLabelText("Max output tokens")).toHaveValue(8192);
+  });
+
+  it("surfaces discovered models in AgentsSettings and quick-creates a profile inline", async () => {
+    const models: Array<{
+      id: string;
+      provider: string;
+      model: string;
+      max_context_tokens: number;
+      max_output_tokens: number;
+      temperature: number | null;
+    }> = [];
+
+    const makeConfig = () => ({
+      daemon: {
+        config_path: "/home/u/.config/feno/fenod.toml",
+        control_unix_socket: "/run/user/1000/feno/control.sock",
+        control_tcp_bind: null,
+        control_bearer_token_env: null,
+        webhook_secret_env: null,
+        public_webhook_base_url: null,
+        routines_dir: "/home/u/.config/feno/routines",
+        state_db: "/home/u/.local/share/feno/state.db",
+        mirror_dir: "/home/u/.local/share/feno/mirrors",
+        worktree_dir: "/home/u/.local/share/feno/worktrees",
+        socket_dir: "/run/user/1000/feno",
+      },
+      providers: [
+        {
+          id: "ollama",
+          protocol: "openai_chat",
+          base_url: "http://127.0.0.1:11434/v1",
+          api_key_env: "",
+          api_key_configured: false,
+          max_concurrency: 2,
+          enable_explicit_cache_breakpoints: false,
+          extra_headers: {},
+        },
+      ],
+      models: [...models],
+      agents: [],
+      chat: { status_edit_interval_ms: 1500, diff_preview_max_chars: 3000, approvers: [], steerers: [], viewers: [] },
+      setup_needed: true,
+      restart_required: false,
+      supervised: true,
+    });
+
+    const { request } = mountSettings((_daemon, method, path, body) => {
+      if (method === "GET" && path === "/v1/config") return makeConfig();
+      if (method === "GET" && path === "/v1/models/discover") {
+        return {
+          providers: [
+            {
+              provider_id: "ollama",
+              protocol: "openai_chat",
+              reachable: true,
+              status_code: 200,
+              latency_ms: 5,
+              fetched_at_ms: 1700000000000,
+              cached: false,
+              models: [
+                { id: "qwen3:30b", context_window: 65536, max_output_tokens: 8192, is_default: false },
+              ],
+            },
+          ],
+          profile_availability: Object.fromEntries(models.map((m) => [m.id, "available"])),
+        };
+      }
+      if (method === "PUT" && path.startsWith("/v1/config/models/")) {
+        const id = decodeURIComponent(path.slice("/v1/config/models/".length));
+        const b = body as { provider: string; model: string; max_context_tokens: number; max_output_tokens: number };
+        models.push({
+          id,
+          provider: b.provider,
+          model: b.model,
+          max_context_tokens: b.max_context_tokens,
+          max_output_tokens: b.max_output_tokens,
+          temperature: 0,
+        });
+        return makeConfig();
+      }
+      if (method === "PUT" && path.startsWith("/v1/config/agents/")) {
+        return makeConfig();
+      }
+      return {};
+    }, "agents");
+
+    const user = userEvent.setup();
+    // Because 0 model profiles exist yet, the discovered models catalog opens automatically.
+    expect(await screen.findByText("qwen3:30b")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Create & use" }));
+    expect(screen.getByLabelText("New profile ID")).toHaveValue("ollama-qwen3-30b");
+    expect(screen.getByLabelText("Quick context window")).toHaveValue(65536);
+
+    await user.click(screen.getByRole("button", { name: "Create & assign" }));
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith(
+        "origin",
+        "PUT",
+        "/v1/config/models/ollama-qwen3-30b",
+        expect.objectContaining({
+          provider: "ollama",
+          model: "qwen3:30b",
+          max_context_tokens: 65536,
+          max_output_tokens: 8192,
+        }),
+      ),
+    );
+
+    await user.type(screen.getByLabelText("Agent ID"), "workstation");
+    await user.click(screen.getByRole("button", { name: "Save agent" }));
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith(
+        "origin",
+        "PUT",
+        "/v1/config/agents/workstation",
+        expect.objectContaining({
+          worker_model: "ollama-qwen3-30b",
+          gate_model: "ollama-qwen3-30b",
+        }),
+      ),
+    );
+  });
 });

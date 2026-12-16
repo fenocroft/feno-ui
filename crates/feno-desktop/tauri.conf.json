@@ -1,13 +1,14 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Feno Desktop",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "identifier": "dev.fenocroft.FenoDesktop",
   "build": {
     "devUrl": "http://localhost:5173",
     "frontendDist": "../../packages/ui/dist"
   },
   "app": {
+    "enableGTKAppId": true,
     "windows": [
       { "label": "main", "create": false, "title": "Feno Desktop", "width": 1200, "height": 800, "minWidth": 420, "minHeight": 560 }
     ],

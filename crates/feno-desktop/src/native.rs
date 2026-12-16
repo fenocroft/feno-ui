@@ -1,6 +1,36 @@
 use feno_desktop::{HubError, profiles::Secret};
 use tauri::{AppHandle, Manager, WebviewWindow};
 
+pub const DESKTOP_APP_ID: &str = "dev.fenocroft.FenoDesktop";
+
+pub fn configure_desktop_identity() {
+    #[cfg(target_os = "linux")]
+    {
+        // GTK3's Wayland backend derives `xdg_toplevel.app_id` from
+        // `g_get_prgname()` whenever `GtkApplication` has no explicit
+        // application_id (which is how Tauri/tao constructs it). Setting
+        // prgname to our reverse-DNS desktop entry ID lets KWin and GNOME
+        // match `dev.fenocroft.FenoDesktop.desktop` and its hicolor icon.
+        gtk::glib::set_prgname(Some(DESKTOP_APP_ID));
+        gtk::glib::set_application_name("FenoCroft");
+    }
+}
+
+pub fn apply_window_identity(window: &WebviewWindow) {
+    #[cfg(target_os = "linux")]
+    {
+        use gtk::prelude::GtkWindowExt;
+        gtk::glib::set_prgname(Some(DESKTOP_APP_ID));
+        gtk::gdk::set_program_class(DESKTOP_APP_ID);
+        gtk::Window::set_default_icon_name(DESKTOP_APP_ID);
+        if let Ok(gtk_window) = window.gtk_window() {
+            gtk_window.set_icon_name(Some(DESKTOP_APP_ID));
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = window;
+}
+
 pub fn configure_rendering() {
     #[cfg(target_os = "linux")]
     {

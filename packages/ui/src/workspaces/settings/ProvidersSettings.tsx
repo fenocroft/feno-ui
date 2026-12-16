@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, TestTube2, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Plus, RefreshCw, TestTube2, Trash2 } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import type {
   AcpConfigMount,
@@ -7,6 +7,7 @@ import type {
   AcpSandboxMode,
   AcpTransportKind,
   DaemonConfigResponse,
+  DiscoveredModelDto,
   ModelProfileDto,
   ProviderSummaryDto,
   TestProviderResponse,
@@ -14,6 +15,14 @@ import type {
 import { daemonListKey } from "../../api/sse-sync";
 import type { DaemonTransport } from "../../api/transport";
 import AcpRegistryBrowser, { type SelectedRegistryAgent } from "./AcpRegistryBrowser";
+import {
+  DiscoveredModelsCatalog,
+  ModelCombobox,
+  formatTokenCount,
+  probeToDiscoveredModels,
+  suggestProfileId,
+  useDiscoveredModels,
+} from "./ModelDiscovery";
 
 interface Props {
   daemonId: string;
@@ -93,10 +102,16 @@ export default function ProvidersSettings({ daemonId, transport, admin }: Props)
   const [maxOutput, setMaxOutput] = useState(4096);
   const [confirmDeleteModel, setConfirmDeleteModel] = useState<string>();
   const [modelFeedback, setModelFeedback] = useState<{ text: string; error?: boolean }>();
+  const [expandedProviderModels, setExpandedProviderModels] = useState<string>();
+
+  const providers = config.data?.providers ?? [];
+  const models = config.data?.models ?? [];
+  const discovery = useDiscoveredModels(daemonId, transport, providers.length > 0);
 
   async function refreshConfig() {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: [daemonId, "config"] }),
+      queryClient.invalidateQueries({ queryKey: [daemonId, "discovered-models"] }),
       queryClient.invalidateQueries({ queryKey: [daemonId, "secrets"] }),
       queryClient.invalidateQueries({ queryKey: [daemonId, "doctor"] }),
       queryClient.invalidateQueries({ queryKey: daemonListKey }),
@@ -175,6 +190,27 @@ export default function ProvidersSettings({ daemonId, transport, admin }: Props)
     });
   }
 
+  function prefillProfileFromDiscovered(providerId: string, discovered: DiscoveredModelDto) {
+    setModelProvider(providerId);
+    setModelName(discovered.id);
+    setModelProfileId(
+      suggestProfileId(
+        providerId,
+        discovered.id,
+        models.map((m) => m.id),
+      ),
+    );
+    if (discovered.context_window && discovered.context_window >= 1024) {
+      setMaxContext(discovered.context_window);
+    }
+    if (discovered.max_output_tokens && discovered.max_output_tokens >= 256) {
+      setMaxOutput(discovered.max_output_tokens);
+    }
+    setModelFeedback({
+      text: `Pre-filled model profile for ${providerId}/${discovered.id}. Review limits and click "Save model profile".`,
+    });
+  }
+
   function loadModel(m: ModelProfileDto) {
     setModelProfileId(m.id);
     setModelProvider(m.provider);
@@ -233,9 +269,16 @@ export default function ProvidersSettings({ daemonId, transport, admin }: Props)
         },
       );
       setProbe(res);
-      const firstDiscovered = res.models[0];
+      const discovered = probeToDiscoveredModels(res);
+      const firstDiscovered = discovered[0];
       if (firstDiscovered && !modelName.trim()) {
-        setModelName(firstDiscovered);
+        setModelName(firstDiscovered.id);
+        if (firstDiscovered.context_window && firstDiscovered.context_window >= 1024) {
+          setMaxContext(firstDiscovered.context_window);
+        }
+        if (firstDiscovered.max_output_tokens && firstDiscovered.max_output_tokens >= 256) {
+          setMaxOutput(firstDiscovered.max_output_tokens);
+        }
       }
     } catch (err) {
       setProvFeedback({ text: err instanceof Error ? err.message : "Connection test failed.", error: true });
@@ -329,10 +372,23 @@ export default function ProvidersSettings({ daemonId, transport, admin }: Props)
     },
   });
 
-  const providers = config.data?.providers ?? [];
-  const models = config.data?.models ?? [];
   const isAcp = protocol === "acp";
   const isAcpStdio = isAcp && acpTransport === "stdio";
+  const selectedModelProvider = modelProvider || providers[0]?.id || "";
+  const discoveryByProvider = new Map(
+    (discovery.query.data?.providers ?? []).map((entry) => [entry.provider_id, entry]),
+  );
+  const selectedProviderDiscovery = selectedModelProvider
+    ? discoveryByProvider.get(selectedModelProvider)
+    : undefined;
+  const formDiscoveredModels: DiscoveredModelDto[] =
+    selectedProviderDiscovery && selectedProviderDiscovery.models.length > 0
+      ? selectedProviderDiscovery.models
+      : probe && provId.trim() === selectedModelProvider
+        ? probeToDiscoveredModels(probe)
+        : [];
+  const profileAvailability = discovery.query.data?.profile_availability ?? {};
+  const probeModels = probeToDiscoveredModels(probe);
 
   return (
     <div className="stack">
@@ -351,57 +407,113 @@ export default function ProvidersSettings({ daemonId, transport, admin }: Props)
           <div className="settings-list">
             {providers.map((p) => {
               const acpBadge = p.acp ? postureBadge(p.acp) : undefined;
+              const disc = discoveryByProvider.get(p.id);
+              const modelsOpen = expandedProviderModels === p.id;
               return (
-                <article key={p.id} className="settings-list-row">
-                  <div>
-                    <div className="cluster">
-                      <strong className="mono">{p.id}</strong>
-                      <span className="badge">
-                        {p.acp ? `acp · ${p.acp.transport}` : p.protocol}
-                      </span>
-                      {acpBadge && <span className={`badge ${acpBadge.cls}`}>{acpBadge.label}</span>}
-                      {p.api_key_env && (
-                        <span className={`badge ${p.api_key_configured ? "badge-ok" : "badge-warn"}`}>
-                          {p.api_key_env}: {p.api_key_configured ? "set" : "missing"}
+                <div key={p.id} className="stack">
+                  <article className="settings-list-row">
+                    <div>
+                      <div className="cluster">
+                        <strong className="mono">{p.id}</strong>
+                        <span className="badge">
+                          {p.acp ? `acp · ${p.acp.transport}` : p.protocol}
                         </span>
-                      )}
+                        {acpBadge && <span className={`badge ${acpBadge.cls}`}>{acpBadge.label}</span>}
+                        {p.api_key_env && (
+                          <span className={`badge ${p.api_key_configured ? "badge-ok" : "badge-warn"}`}>
+                            {p.api_key_env}: {p.api_key_configured ? "set" : "missing"}
+                          </span>
+                        )}
+                        {discovery.query.isPending && !disc && (
+                          <span className="badge">discovering…</span>
+                        )}
+                        {disc && disc.reachable && (
+                          <span className="badge badge-ok">{disc.models.length} model(s)</span>
+                        )}
+                        {disc && !disc.reachable && (
+                          <span className="badge badge-warn">unreachable</span>
+                        )}
+                      </div>
+                      <p className="muted mono">
+                        {p.acp && p.acp.transport === "stdio"
+                          ? [p.acp.command, ...p.acp.args].filter(Boolean).join(" ")
+                          : p.base_url}
+                      </p>
                     </div>
-                    <p className="muted mono">
-                      {p.acp && p.acp.transport === "stdio"
-                        ? [p.acp.command, ...p.acp.args].filter(Boolean).join(" ")
-                        : p.base_url}
-                    </p>
-                  </div>
-                  <div className="cluster">
-                    <button type="button" className="button button-ghost" onClick={() => loadProvider(p)}>
-                      Edit
-                    </button>
-                    {admin && (confirmDeleteProv === p.id ? (
-                      <>
-                        <button
-                          type="button"
-                          className="button button-danger"
-                          disabled={deleteProvider.isPending}
-                          onClick={() => deleteProvider.mutate(p.id)}
-                        >
-                          Confirm delete
-                        </button>
-                        <button type="button" className="button button-ghost" onClick={() => setConfirmDeleteProv(undefined)}>
-                          Cancel
-                        </button>
-                      </>
-                    ) : (
+                    <div className="cluster">
                       <button
                         type="button"
                         className="button button-ghost"
-                        aria-label={`Delete provider ${p.id}`}
-                        onClick={() => setConfirmDeleteProv(p.id)}
+                        aria-expanded={modelsOpen}
+                        onClick={() => setExpandedProviderModels(modelsOpen ? undefined : p.id)}
                       >
-                        <Trash2 size={15} aria-hidden="true" />
+                        {modelsOpen
+                          ? <ChevronDown size={14} aria-hidden="true" />
+                          : <ChevronRight size={14} aria-hidden="true" />}{" "}
+                        Models
                       </button>
-                    ))}
-                  </div>
-                </article>
+                      <button
+                        type="button"
+                        className="button button-ghost"
+                        aria-label={`Refresh models for ${p.id}`}
+                        disabled={discovery.refreshProvider.isPending}
+                        onClick={() => discovery.refreshProvider.mutate(p.id)}
+                      >
+                        <RefreshCw size={14} aria-hidden="true" />
+                      </button>
+                      <button type="button" className="button button-ghost" onClick={() => loadProvider(p)}>
+                        Edit
+                      </button>
+                      {admin && (confirmDeleteProv === p.id ? (
+                        <>
+                          <button
+                            type="button"
+                            className="button button-danger"
+                            disabled={deleteProvider.isPending}
+                            onClick={() => deleteProvider.mutate(p.id)}
+                          >
+                            Confirm delete
+                          </button>
+                          <button type="button" className="button button-ghost" onClick={() => setConfirmDeleteProv(undefined)}>
+                            Cancel
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          className="button button-ghost"
+                          aria-label={`Delete provider ${p.id}`}
+                          onClick={() => setConfirmDeleteProv(p.id)}
+                        >
+                          <Trash2 size={15} aria-hidden="true" />
+                        </button>
+                      ))}
+                    </div>
+                  </article>
+                  {modelsOpen && (
+                    <DiscoveredModelsCatalog
+                      providers={disc ? [disc] : []}
+                      configuredProfiles={models}
+                      loading={discovery.query.isPending}
+                      refreshing={discovery.refreshProvider.isPending}
+                      onRefresh={() => discovery.refreshProvider.mutate(p.id)}
+                      emptyMessage="No model discovery data yet. Click Refresh models to probe this provider."
+                      renderActions={
+                        admin
+                          ? (prov, discoveredModel) => (
+                              <button
+                                type="button"
+                                className="button button-ghost"
+                                onClick={() => prefillProfileFromDiscovered(prov.provider_id, discoveredModel)}
+                              >
+                                Create profile
+                              </button>
+                            )
+                          : undefined
+                      }
+                    />
+                  )}
+                </div>
               );
             })}
           </div>
@@ -601,6 +713,20 @@ export default function ProvidersSettings({ daemonId, transport, admin }: Props)
                 {probe.acp_agent && probe.acp_agent.auth_methods.length > 0 && (
                   <p className="muted">Auth methods: {probe.acp_agent.auth_methods.join(", ")}</p>
                 )}
+                {probeModels.length > 0 && (
+                  <div className="model-probe-chips" aria-label="Discovered models preview">
+                    {probeModels.slice(0, 12).map((m) => (
+                      <span key={m.id} className="badge mono">
+                        {m.id}
+                        {m.context_window ? ` · ${formatTokenCount(m.context_window)}` : ""}
+                        {m.is_default ? " (default)" : ""}
+                      </span>
+                    ))}
+                    {probeModels.length > 12 && (
+                      <span className="muted">+{probeModels.length - 12} more</span>
+                    )}
+                  </div>
+                )}
               </div>
             )}
             {provFeedback && (
@@ -621,49 +747,58 @@ export default function ProvidersSettings({ daemonId, transport, admin }: Props)
 
         {models.length > 0 && (
           <div className="settings-list">
-            {models.map((m) => (
-              <article key={m.id} className="settings-list-row">
-                <div>
-                  <div className="cluster">
-                    <strong className="mono">{m.id}</strong>
-                    <span className="badge">{m.provider}</span>
-                    <span className="muted mono">{m.model}</span>
+            {models.map((m) => {
+              const availability = profileAvailability[m.id];
+              return (
+                <article key={m.id} className="settings-list-row">
+                  <div>
+                    <div className="cluster">
+                      <strong className="mono">{m.id}</strong>
+                      <span className="badge">{m.provider}</span>
+                      <span className="muted mono">{m.model}</span>
+                      {availability === "available" && (
+                        <span className="badge badge-ok">verified</span>
+                      )}
+                      {availability === "unavailable" && (
+                        <span className="badge badge-warn">not advertised by provider</span>
+                      )}
+                    </div>
+                    <p className="muted">
+                      Context: {m.max_context_tokens.toLocaleString()} tokens · Max output: {m.max_output_tokens.toLocaleString()} tokens
+                    </p>
                   </div>
-                  <p className="muted">
-                    Context: {m.max_context_tokens.toLocaleString()} tokens · Max output: {m.max_output_tokens.toLocaleString()} tokens
-                  </p>
-                </div>
-                <div className="cluster">
-                  <button type="button" className="button button-ghost" onClick={() => loadModel(m)}>
-                    Edit
-                  </button>
-                  {admin && (confirmDeleteModel === m.id ? (
-                    <>
+                  <div className="cluster">
+                    <button type="button" className="button button-ghost" onClick={() => loadModel(m)}>
+                      Edit
+                    </button>
+                    {admin && (confirmDeleteModel === m.id ? (
+                      <>
+                        <button
+                          type="button"
+                          className="button button-danger"
+                          disabled={deleteModel.isPending}
+                          onClick={() => deleteModel.mutate(m.id)}
+                        >
+                          Confirm delete
+                        </button>
+                        <button type="button" className="button button-ghost" onClick={() => setConfirmDeleteModel(undefined)}>
+                          Cancel
+                        </button>
+                      </>
+                    ) : (
                       <button
                         type="button"
-                        className="button button-danger"
-                        disabled={deleteModel.isPending}
-                        onClick={() => deleteModel.mutate(m.id)}
+                        className="button button-ghost"
+                        aria-label={`Delete model ${m.id}`}
+                        onClick={() => setConfirmDeleteModel(m.id)}
                       >
-                        Confirm delete
+                        <Trash2 size={15} aria-hidden="true" />
                       </button>
-                      <button type="button" className="button button-ghost" onClick={() => setConfirmDeleteModel(undefined)}>
-                        Cancel
-                      </button>
-                    </>
-                  ) : (
-                    <button
-                      type="button"
-                      className="button button-ghost"
-                      aria-label={`Delete model ${m.id}`}
-                      onClick={() => setConfirmDeleteModel(m.id)}
-                    >
-                      <Trash2 size={15} aria-hidden="true" />
-                    </button>
-                  ))}
-                </div>
-              </article>
-            ))}
+                    ))}
+                  </div>
+                </article>
+              );
+            })}
           </div>
         )}
 
@@ -694,14 +829,32 @@ export default function ProvidersSettings({ daemonId, transport, admin }: Props)
               </label>
               <label className="field">
                 Model ID
-                {probe && probe.models.length > 0 ? (
-                  <select className="mono" value={modelName} onChange={(e) => setModelName(e.target.value)}>
-                    <option value={modelName}>{modelName || "Select discovered model"}</option>
-                    {probe.models.filter((m) => m !== modelName).map((m) => <option key={m} value={m}>{m}</option>)}
-                  </select>
-                ) : (
-                  <input className="mono" required value={modelName} onChange={(e) => setModelName(e.target.value)} placeholder="e.g. qwen3:30b or default" />
-                )}
+                <ModelCombobox
+                  value={modelName}
+                  onChange={setModelName}
+                  models={formDiscoveredModels}
+                  loading={discovery.query.isPending && Boolean(selectedModelProvider)}
+                  refreshing={discovery.refreshProvider.isPending}
+                  onRefresh={
+                    selectedModelProvider
+                      ? () => discovery.refreshProvider.mutate(selectedModelProvider)
+                      : undefined
+                  }
+                  onSelectDiscovered={(m) => {
+                    if (m.context_window && m.context_window >= 1024) {
+                      setMaxContext(m.context_window);
+                    }
+                    if (m.max_output_tokens && m.max_output_tokens >= 256) {
+                      setMaxOutput(m.max_output_tokens);
+                    }
+                  }}
+                  placeholder="e.g. qwen3:30b or default"
+                  emptyHint={
+                    selectedProviderDiscovery && !selectedProviderDiscovery.reachable
+                      ? `Could not query '${selectedModelProvider}': enter a model ID manually.`
+                      : undefined
+                  }
+                />
               </label>
               <label className="field">
                 Context window (tokens)

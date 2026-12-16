@@ -213,6 +213,7 @@ fn navigation_allowed(url: &Url, config: &tauri::Config) -> bool {
 
 fn main() {
     native::configure_rendering();
+    native::configure_desktop_identity();
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             show(app);
@@ -248,10 +249,15 @@ fn main() {
             })?;
             app.manage(hub.clone());
             let config = app.config().clone();
-            tauri::WebviewWindowBuilder::from_config(app, &config.app.windows[0])?
+            native::configure_desktop_identity();
+            let mut builder = tauri::WebviewWindowBuilder::from_config(app, &config.app.windows[0])?
                 .on_navigation(move |url| navigation_allowed(url, &config))
-                .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
-                .build()?;
+                .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny);
+            if let Some(icon) = app.default_window_icon().cloned() {
+                builder = builder.icon(icon)?;
+            }
+            let window = builder.build()?;
+            native::apply_window_identity(&window);
             if let Err(error) = tray::setup(app, hub) {
                 eprintln!("Feno Desktop could not initialize the system tray: {error}");
             }

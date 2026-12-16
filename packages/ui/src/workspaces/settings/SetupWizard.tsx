@@ -14,6 +14,11 @@ import type {
 import { daemonListKey } from "../../api/sse-sync";
 import type { DaemonTransport } from "../../api/transport";
 import AcpRegistryBrowser, { type SelectedRegistryAgent } from "./AcpRegistryBrowser";
+import {
+  ModelCombobox,
+  formatTokenCount,
+  probeToDiscoveredModels,
+} from "./ModelDiscovery";
 
 interface Props {
   daemonId: string;
@@ -356,9 +361,13 @@ export default function SetupWizard({ daemonId, transport, admin, search }: Prop
         },
       );
       setProbeResult(res);
-      const firstDiscovered = res.models[0];
-      if (firstDiscovered && (!modelId.trim() || !res.models.includes(modelId))) {
-        setModelId(firstDiscovered);
+      const discovered = probeToDiscoveredModels(res);
+      const firstDiscovered = discovered[0];
+      if (firstDiscovered && (!modelId.trim() || !discovered.some((m) => m.id === modelId))) {
+        setModelId(firstDiscovered.id);
+        if (firstDiscovered.context_window && firstDiscovered.context_window >= 1024) {
+          setMaxContext(firstDiscovered.context_window);
+        }
       }
     } catch (err) {
       setProbeError(err instanceof Error ? err.message : "Could not test endpoint.");
@@ -404,6 +413,7 @@ export default function SetupWizard({ daemonId, transport, admin, search }: Prop
       );
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: [daemonId, "config"] }),
+        queryClient.invalidateQueries({ queryKey: [daemonId, "discovered-models"] }),
         queryClient.invalidateQueries({ queryKey: [daemonId, "secrets"] }),
         queryClient.invalidateQueries({ queryKey: daemonListKey }),
       ]);
@@ -707,9 +717,23 @@ export default function SetupWizard({ daemonId, transport, admin, search }: Prop
           </div>
           {probeError && <p role="alert" className="notice notice-danger">{probeError}</p>}
           {probeResult && (
-            <p role="status" className={`notice ${probeResult.reachable ? "" : "notice-danger"}`}>
-              {probeResult.message}
-            </p>
+            <div role="status" className={`notice ${probeResult.reachable ? "" : "notice-danger"}`}>
+              <p>{probeResult.message}</p>
+              {probeToDiscoveredModels(probeResult).length > 0 && (
+                <div className="model-probe-chips" aria-label="Discovered models preview">
+                  {probeToDiscoveredModels(probeResult).slice(0, 12).map((m) => (
+                    <span key={m.id} className="badge mono">
+                      {m.id}
+                      {m.context_window ? ` · ${formatTokenCount(m.context_window)}` : ""}
+                      {m.is_default ? " (default)" : ""}
+                    </span>
+                  ))}
+                  {probeToDiscoveredModels(probeResult).length > 12 && (
+                    <span className="muted">+{probeToDiscoveredModels(probeResult).length - 12} more</span>
+                  )}
+                </div>
+              )}
+            </div>
           )}
 
           <div className="settings-grid">
@@ -719,13 +743,17 @@ export default function SetupWizard({ daemonId, transport, admin, search }: Prop
             </label>
             <label className="field">
               Model identifier
-              {probeResult && probeResult.models.length > 0 ? (
-                <select className="mono" value={modelId} onChange={(e) => setModelId(e.target.value)}>
-                  {probeResult.models.map((m) => <option key={m} value={m}>{m}</option>)}
-                </select>
-              ) : (
-                <input className="mono" required value={modelId} onChange={(e) => setModelId(e.target.value)} placeholder="e.g. qwen3:30b or claude-sonnet-4-5" />
-              )}
+              <ModelCombobox
+                value={modelId}
+                onChange={setModelId}
+                models={probeToDiscoveredModels(probeResult)}
+                onSelectDiscovered={(m) => {
+                  if (m.context_window && m.context_window >= 1024) {
+                    setMaxContext(m.context_window);
+                  }
+                }}
+                placeholder="e.g. qwen3:30b or claude-sonnet-4-5"
+              />
             </label>
             <label className="field">
               Context window (tokens)
@@ -754,6 +782,11 @@ export default function SetupWizard({ daemonId, transport, admin, search }: Prop
           <p className="muted">
             Create an agent and choose its sandbox isolation and optional repository. Changes hot-reload
             immediately with no restart required.
+          </p>
+          <p className="muted">
+            Model profile:{" "}
+            <strong className="mono">{modelProfileId || config.data?.models[0]?.id || "primary"}</strong>
+            {modelId ? <> (<code className="mono">{providerId}/{modelId}</code>)</> : null}
           </p>
           <div className="settings-grid">
             <label className="field">

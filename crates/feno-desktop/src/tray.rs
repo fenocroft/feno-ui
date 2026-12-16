@@ -325,7 +325,7 @@ impl Toast {
             let body = gtk::glib::markup_escape_text(&self.body);
             notification
                 .body(&body)
-                .hint(Hint::DesktopEntry("dev.fenocroft.FenoDesktop".into()))
+                .hint(Hint::DesktopEntry(native::DESKTOP_APP_ID.into()))
                 .action("default", "Open Feno Desktop")
                 .action("open", "Open");
             if let Ok(handle) = notification.show_async().await {

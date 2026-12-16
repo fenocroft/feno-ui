@@ -37,3 +37,6 @@ contents:
     dst: /usr/share/icons/hicolor/32x32/apps/dev.fenocroft.FenoDesktop.png
   - src: LICENSE
     dst: /usr/share/licenses/feno-desktop/LICENSE
+scripts:
+  postinstall: packaging/scripts/desktop-postinstall.sh
+  postremove: packaging/scripts/desktop-postinstall.sh
