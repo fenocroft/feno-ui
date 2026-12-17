@@ -36,10 +36,10 @@
 
 .context-budget {
   --budget-system: var(--accent);
-  --budget-skills: #387aab;
-  --budget-builtin: #77747a;
+  --budget-skills: var(--chart-skills);
+  --budget-builtin: var(--chart-builtin);
   --budget-plugins: var(--warn);
-  --budget-memory: #9464b5;
+  --budget-memory: var(--chart-memory);
 }
 
 .context-budget-track {

@@ -79,7 +79,7 @@
   position: fixed;
   inset: 0;
   z-index: 24;
-  background: rgb(0 0 0 / 55%);
+  background: var(--scrim);
 }
 
 @media (max-width: 1000px) {

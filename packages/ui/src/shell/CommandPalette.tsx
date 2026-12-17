@@ -1,14 +1,26 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { ArrowUpRight, Search, X } from "lucide-react";
+import { ArrowUpRight, Palette, Search, X } from "lucide-react";
 import { workspaces } from "./navigation";
 
-export function CommandPalette({ navigate }: { navigate: (to: (typeof workspaces)[number]["to"]) => void }) {
+export type CommandTarget = (typeof workspaces)[number]["to"] | "/settings/appearance";
+
+const extraCommands = [
+  {
+    to: "/settings/appearance" as const,
+    label: "Appearance & themes",
+    description: "Switch color palettes, high-contrast modes, or import/export theme JSON",
+    icon: Palette,
+  },
+];
+
+export function CommandPalette({ navigate }: { navigate: (to: CommandTarget) => void }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [position, setPosition] = useState(0);
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  const filtered = workspaces.filter(({ label, description }) =>
+  const commands = [...workspaces, ...extraCommands];
+  const filtered = commands.filter(({ label, description }) =>
     `${label} ${description}`.toLowerCase().includes(query.toLowerCase().trim()));
 
   function changeOpen(next: boolean) {
@@ -36,7 +48,7 @@ export function CommandPalette({ navigate }: { navigate: (to: (typeof workspaces
     return () => window.removeEventListener("keydown", handleKey);
   }, [open]);
 
-  function choose(to: (typeof workspaces)[number]["to"]) {
+  function choose(to: CommandTarget) {
     changeOpen(false);
     navigate(to);
   }

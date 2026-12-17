@@ -4,7 +4,7 @@ import {
   useRouter, useRouterState, type RouterHistory,
 } from "@tanstack/react-router";
 import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
-import { Activity, LogOut, Menu, Moon, Sparkles, Sun, X } from "lucide-react";
+import { Activity, LogOut, Menu, Moon, Palette, Sparkles, Sun, X } from "lucide-react";
 import type { ListApprovalsResponse } from "../api/feno-api-types";
 import { daemonQuery } from "../api/queries";
 import { daemonListKey, useDaemonStreams } from "../api/sse-sync";
@@ -18,6 +18,7 @@ import { Brand } from "./Brand";
 import { CommandPalette } from "./CommandPalette";
 import { DaemonRail, statusLabel } from "./DaemonRail";
 import { workspaces } from "./navigation";
+import { initTheme, toggleColorScheme, useThemeState } from "../theme/runtime";
 
 const Approvals = lazy(() => import("../workspaces/approvals/Approvals"));
 const Runs = lazy(() => import("../workspaces/runs/Runs"));
@@ -153,11 +154,16 @@ const tokensRoute = createRoute({
   path: "/settings/tokens",
   component: () => <Workspace name="/settings" section="tokens" />,
 });
+const appearanceRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/settings/appearance",
+  component: () => <Workspace name="/settings" section="appearance" />,
+});
 
 const routeTree = rootRoute.addChildren([
   indexRoute, approvalRoute, runsRoute, runRoute, consoleRoute, skillsRoute,
   routinesRoute, pluginRoute, settingsRoute, overviewRoute, setupRoute,
-  providersRoute, acpClientsRoute, agentsRoute, daemonSettingsRoute, secretsRoute, tokensRoute,
+  providersRoute, acpClientsRoute, agentsRoute, daemonSettingsRoute, secretsRoute, tokensRoute, appearanceRoute,
 ]);
 
 function makeRouter(transport: DaemonTransport, takePairingToken?: () => string | undefined, history?: RouterHistory) {
@@ -181,25 +187,14 @@ export function AppShell({ transport, takePairingToken, history }: {
 
 function RootView() {
   const { transport, takePairingToken } = rootRoute.useRouteContext();
-  const [theme, setTheme] = useState(() => {
-    try {
-      const preference = window.localStorage.getItem("feno-ui-theme");
-      if (preference === "dark" || preference === "light") return preference;
-    } catch { /* Theme still follows the system when storage is unavailable. */ }
-    return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-  });
+  const theme = useThemeState();
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-  }, [theme]);
-  function toggleTheme() {
-    const next = theme === "light" ? "dark" : "light";
-    setTheme(next);
-    try { window.localStorage.setItem("feno-ui-theme", next); } catch { /* Optional preference. */ }
-  }
+    initTheme();
+  }, []);
   const appearance = <button type="button" className="button button-ghost icon-button"
-    title={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
-    aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`} onClick={toggleTheme}>
-    {theme === "dark" ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}
+    title={`Switch to ${theme.scheme === "dark" ? "light" : "dark"} theme`}
+    aria-label={`Switch to ${theme.scheme === "dark" ? "light" : "dark"} theme`} onClick={toggleColorScheme}>
+    {theme.scheme === "dark" ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}
   </button>;
   if (transport instanceof BrowserHttpTransport) {
     return <AuthGate transport={transport} takePairingToken={takePairingToken}>
@@ -318,9 +313,15 @@ function Shell({ transport, session, appearance }: {
           </div>
           <CommandPalette navigate={(to) => {
             setMobileOpen(false);
-            void router.navigate({ to, search: scopeFor(to) });
+            const scope = to === "/settings/appearance" ? scopeFor("/settings") : scopeFor(to);
+            void router.navigate({ to, search: scope });
           }} />
           <div className="control-actions">
+            <Link className="button button-ghost icon-button" to="/settings/appearance" search={scopeFor("/settings")}
+              data-active={pathname === "/settings/appearance"}
+              title="Appearance & themes" aria-label="Appearance & themes">
+              <Palette size={17} aria-hidden="true" />
+            </Link>
             {appearance}
             {browser && session?.csrf_token && <button type="button" className="button button-ghost icon-button"
               aria-label="Sign out" title="Sign out" disabled={signOut.isPending} onClick={() => signOut.mutate()}>

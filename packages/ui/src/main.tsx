@@ -4,7 +4,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserHttpTransport, DaemonRequestError, createDaemonTransport } from "./api/transport";
 import { AppShell } from "./shell/AppShell";
 import { capturePairingToken } from "./shell/pairing";
+import { initTheme } from "./theme/runtime";
 import "./styles.css";
+
+initTheme();
 
 const transport = createDaemonTransport();
 const takePairingToken = transport instanceof BrowserHttpTransport ? capturePairingToken() : undefined;

@@ -21,7 +21,27 @@
   --rail-text: #f5f2e7;
   --rail-muted: #b8c8b9;
   --rail-border: #415549;
+  --rail-icon: #abcaac;
+  --rail-active: #c0dbb5;
+  --rail-badge-bg: #f0ce97;
+  --rail-badge-ink: #392712;
+  --rail-ok: #a9dca3;
+  --rail-warn: #f0ce97;
+  --rail-muted-dot: #a1aaa4;
   --focus: #af5419;
+  --scrim: #111c17a8;
+  --chart-skills: #387aab;
+  --chart-builtin: #77747a;
+  --chart-memory: #9464b5;
+  --diff-add: #276d50;
+  --diff-del: #a33135;
+  --diff-mod: #245979;
+  --syntax-comment: #5b6770;
+  --syntax-keyword: #74448b;
+  --syntax-string: #286544;
+  --syntax-number: #9d3920;
+  --syntax-entity: #245979;
+  --syntax-variable: #303d31;
   --font-mono: "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
   --radius: .55rem;
   --shadow: 0 16px 72px #1b2a2130;
@@ -45,9 +65,52 @@
   --ok: #a4d7ae;
   --rail: #111b16;
   --rail-hover: #273b2f;
+  --rail-text: #f5f2e7;
+  --rail-muted: #b8c8b9;
   --rail-border: #34463b;
+  --rail-icon: #abcaac;
+  --rail-active: #c0dbb5;
+  --rail-badge-bg: #f0ce97;
+  --rail-badge-ink: #392712;
+  --rail-ok: #a9dca3;
+  --rail-warn: #f0ce97;
+  --rail-muted-dot: #a1aaa4;
   --focus: #f5be79;
+  --scrim: #050908b8;
+  --chart-skills: #7bb8e6;
+  --chart-builtin: #9fa8a3;
+  --chart-memory: #c79de3;
+  --diff-add: #8fd99f;
+  --diff-del: #ff9e96;
+  --diff-mod: #8fc5eb;
+  --syntax-comment: #a9b4bb;
+  --syntax-keyword: #e4b7fd;
+  --syntax-string: #9fd7a7;
+  --syntax-number: #ffb88a;
+  --syntax-entity: #a2d5f5;
+  --syntax-variable: #e2eadd;
   --shadow: 0 16px 72px #05090590;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+    --bg: #151c18;
+    --surface: #1d2721;
+    --text: #f1f1e7;
+    --rail: #111b16;
+  }
+}
+
+:root[data-contrast="more"] :focus-visible { outline-width: 3px; }
+:root[data-contrast="more"] .badge-warn,
+:root[data-contrast="more"] .badge-danger,
+:root[data-contrast="more"] .badge-ok,
+:root[data-contrast="more"] .notice-danger {
+  border-color: currentColor;
+}
+:root[data-contrast="more"] .button-primary {
+  border-color: var(--accent-ink);
 }
 
 body {
@@ -218,7 +281,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
   text-decoration: none;
   font-size: .875rem;
 }
-.daemon-choice svg, .workspace-nav svg { flex: 0 0 auto; color: #abcaac; }
+.daemon-choice svg, .workspace-nav svg { flex: 0 0 auto; color: var(--rail-icon); }
 .daemon-choice-text { min-width: 0; flex: 1; }
 .daemon-choice-text strong, .daemon-choice-text small { display: block; line-height: 1.35; overflow-wrap: anywhere; }
 .daemon-choice-text strong { font-weight: 650; }
@@ -227,15 +290,15 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
   border-color: var(--rail-border);
   background: var(--rail-hover);
 }
-.workspace-nav a[data-active="true"] { box-shadow: inset 3px 0 #c0dbb5; font-weight: 670; }
+.workspace-nav a[data-active="true"] { box-shadow: inset 3px 0 var(--rail-active); font-weight: 670; }
 .unified-choice { margin-bottom: .18rem; }
 .rail-count {
   margin-inline-start: auto;
   flex: 0 0 auto;
   min-width: 1.35em;
   padding: .1em .34em;
-  background: #f0ce97;
-  color: #392712;
+  background: var(--rail-badge-bg);
+  color: var(--rail-badge-ink);
   border-radius: .28rem;
   text-align: center;
   font: 700 .69rem / 1.42 var(--font-mono);
@@ -247,9 +310,9 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .status-dot { display: inline-block; width: .5rem; height: .5rem; margin-inline-end: .28rem; border-radius: 50%; background: var(--muted); }
 .status-dot[data-status="connected"] { background: var(--ok); }
 .status-dot[data-status="reconnecting"], .status-dot[data-status="auth_required"] { background: var(--warn); }
-.app-sidebar .status-dot { background: #a1aaa4; }
-.app-sidebar .status-dot[data-status="connected"] { background: #a9dca3; }
-.app-sidebar .status-dot[data-status="reconnecting"], .app-sidebar .status-dot[data-status="auth_required"] { background: #f0ce97; }
+.app-sidebar .status-dot { background: var(--rail-muted-dot); }
+.app-sidebar .status-dot[data-status="connected"] { background: var(--rail-ok); }
+.app-sidebar .status-dot[data-status="reconnecting"], .app-sidebar .status-dot[data-status="auth_required"] { background: var(--rail-warn); }
 .app-main { min-width: 0; }
 .control-bar {
   display: flex;
@@ -306,7 +369,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .auth-card h1 { font-size: clamp(1.85rem, 5vw, 2.35rem); }
 .auth-card form .button { width: 100%; }
 
-.dialog-overlay { position: fixed; inset: 0; background: #111c17a8; z-index: 30; }
+.dialog-overlay { position: fixed; inset: 0; background: var(--scrim); z-index: 30; }
 .dialog-content {
   position: fixed; z-index: 31; left: 50%; top: 50%;
   transform: translate(-50%, -50%);
@@ -322,7 +385,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .profile-fields > .field { flex: 1 1 9rem; }
 .tray-option { display: inline-flex; gap: .55rem; align-items: center; width: fit-content; padding-block: .3rem; }
 .palette { margin: 0; padding: .55rem; top: min(18vh, 8rem); transform: translateX(-50%); }
-.palette::backdrop { background: #111c17a8; }
+.palette::backdrop { background: var(--scrim); }
 .palette-input { display: flex; align-items: center; gap: .65rem; padding: .15rem .35rem .55rem; border-bottom: 1px solid var(--border); }
 .palette-input input { flex: 1; min-width: 0; padding: .5rem; }
 .palette-results { display: grid; gap: .2rem; padding-top: .4rem; }
@@ -386,7 +449,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
     display: grid; position: relative; justify-items: center; justify-content: center;
     gap: .1rem; padding: .3rem .42rem; font-size: .68rem;
   }
-  .workspace-nav a[data-active="true"] { box-shadow: inset 0 2px #c0dbb5; }
+  .workspace-nav a[data-active="true"] { box-shadow: inset 0 2px var(--rail-active); }
   .workspace-nav a .rail-count { position: absolute; right: .22rem; top: .2rem; }
   .context-bar { margin-bottom: 1rem; }
 }

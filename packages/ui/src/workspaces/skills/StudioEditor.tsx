@@ -4,29 +4,12 @@ import { shell } from "@codemirror/legacy-modes/mode/shell";
 import { toml } from "@codemirror/legacy-modes/mode/toml";
 import { EditorView } from "@codemirror/view";
 import CodeMirror from "@uiw/react-codemirror";
+import { createCodeMirrorTheme } from "../../theme/codemirror";
+import { useThemeState } from "../../theme/runtime";
 
 const tomlLanguage = StreamLanguage.define(toml);
 const shellLanguage = StreamLanguage.define(shell);
 const markdownLanguage = markdown();
-const theme = EditorView.theme({
-  "&": {
-    background: "var(--surface)",
-    color: "var(--text)",
-  },
-  ".cm-content, .cm-gutters": { fontFamily: "var(--font-mono)" },
-  ".cm-content": { caretColor: "var(--text)" },
-  ".cm-gutters": {
-    background: "var(--surface-raised)",
-    borderColor: "var(--border)",
-    color: "var(--muted)",
-  },
-  ".cm-activeLine, .cm-activeLineGutter": {
-    background: "color-mix(in srgb, var(--accent) 12%, transparent)",
-  },
-  ".cm-selectionBackground": {
-    background: "color-mix(in srgb, var(--accent) 25%, transparent) !important",
-  },
-});
 
 export interface StudioEditorProps {
   label: string;
@@ -39,6 +22,7 @@ export interface StudioEditorProps {
 export default function StudioEditor({
   label, value, onChange, language, minHeight = "22rem",
 }: StudioEditorProps) {
+  const { scheme } = useThemeState();
   const syntax = { markdown: markdownLanguage, shell: shellLanguage, toml: tomlLanguage }[language];
   return (
     <CodeMirror
@@ -46,9 +30,10 @@ export default function StudioEditor({
       onChange={onChange}
       minHeight={minHeight}
       indentWithTab={false}
+      theme="none"
       extensions={[
         syntax,
-        theme,
+        createCodeMirrorTheme(scheme),
         EditorView.lineWrapping,
         EditorView.contentAttributes.of({ "aria-label": label }),
       ]}

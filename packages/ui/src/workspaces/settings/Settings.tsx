@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
 import type { DaemonConnectionSummary, DaemonTransport } from "../../api/transport";
 import AccessTokens from "./AccessTokens";
@@ -10,6 +11,8 @@ import Secrets from "./Secrets";
 import SetupWizard from "./SetupWizard";
 import "./settings.css";
 
+const AppearanceSettings = lazy(() => import("./AppearanceSettings"));
+
 export type SettingsSection =
   | "overview"
   | "setup"
@@ -18,7 +21,8 @@ export type SettingsSection =
   | "agents"
   | "daemon"
   | "secrets"
-  | "tokens";
+  | "tokens"
+  | "appearance";
 
 interface Props {
   daemonId: string;
@@ -58,6 +62,7 @@ export default function Settings({ daemonId, transport, daemons, section = "over
         <Link className="button button-ghost" to="/settings/daemon" search={search} data-active={section === "daemon"}>Daemon &amp; network</Link>
         <Link className="button button-ghost" to="/settings/secrets" search={search} data-active={section === "secrets"}>Secrets vault</Link>
         <Link className="button button-ghost" to="/settings/tokens" search={search} data-active={section === "tokens"}>Access tokens</Link>
+        <Link className="button button-ghost" to="/settings/appearance" search={search} data-active={section === "appearance"}>Appearance</Link>
       </nav>
       {section === "overview" && (
         <OverviewDoctor key={`${daemonId}:overview`} daemonId={daemonId} transport={transport} daemon={daemon} admin={admin} search={search} />
@@ -88,6 +93,11 @@ export default function Settings({ daemonId, transport, daemons, section = "over
       )}
       {section === "tokens" && (
         <AccessTokens key={`${daemonId}:${admin}:${browser}`} daemonId={daemonId} transport={transport} admin={admin} browser={browser} />
+      )}
+      {section === "appearance" && (
+        <Suspense fallback={<p className="notice" role="status">Loading themes…</p>}>
+          <AppearanceSettings />
+        </Suspense>
       )}
     </div>
   );

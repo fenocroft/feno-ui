@@ -48,19 +48,31 @@ export function embeddedDiffs(): Plugin {
       });
     `,
     "@pierre/theming/themes": `
-      function palette(name, type, foreground, background, colors) {
+      function palette(name, type) {
         const scopes = ["comment", "keyword, storage", "string", "constant.numeric", "entity.name", "variable"];
+        const vars = [
+          "var(--syntax-comment)",
+          "var(--syntax-keyword)",
+          "var(--syntax-string)",
+          "var(--syntax-number)",
+          "var(--syntax-entity)",
+          "var(--syntax-variable)",
+        ];
         return {
           name, type,
-          colors: { "editor.foreground": foreground, "editor.background": background },
-          tokenColors: scopes.map((scope, index) => ({ scope, settings: { foreground: colors[index] } })),
+          colors: {
+            "editor.foreground": "var(--text)",
+            "editor.background": "var(--surface)",
+            "gitDecoration.addedResourceForeground": "var(--diff-add)",
+            "gitDecoration.deletedResourceForeground": "var(--diff-del)",
+            "gitDecoration.modifiedResourceForeground": "var(--diff-mod)",
+          },
+          tokenColors: scopes.map((scope, index) => ({ scope, settings: { foreground: vars[index] } })),
         };
       }
       const catalog = {
-        "pierre-light": async () => palette("pierre-light", "light", "#252f28", "#fcfaf4",
-          ["#5b6770", "#74448b", "#286544", "#9d3920", "#245979", "#303d31"]),
-        "pierre-dark": async () => palette("pierre-dark", "dark", "#f1f1e7", "#1d2721",
-          ["#a9b4bb", "#e4b7fd", "#9fd7a7", "#ffb88a", "#a2d5f5", "#e2eadd"]),
+        "pierre-light": async () => palette("pierre-light", "light"),
+        "pierre-dark": async () => palette("pierre-dark", "dark"),
       };
       export const createTheme = (descriptor) => descriptor;
       export const pierreThemes = {

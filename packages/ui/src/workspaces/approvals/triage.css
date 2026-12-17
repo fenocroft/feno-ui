@@ -31,8 +31,21 @@
   overflow-wrap: anywhere;
 }
 .patch-files { margin: 0; padding-inline-start: 1.4rem; overflow-wrap: anywhere; }
-.patch-preview diffs-container { --diffs-font-family: var(--font-mono); }
-.proposal-diff { overflow: auto; max-block-size: 30rem; }
+.patch-preview diffs-container {
+  --diffs-font-family: var(--font-mono);
+  --diffs-fg: var(--text);
+  --diffs-bg: var(--surface);
+  --diffs-addition-color: var(--diff-add);
+  --diffs-deletion-color: var(--diff-del);
+  --diffs-modified-color: var(--diff-mod);
+}
+.proposal-diff {
+  overflow: auto;
+  max-block-size: 30rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
 .triage-hints kbd {
   border: 1px solid var(--border);
   border-radius: var(--radius);
