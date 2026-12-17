@@ -1,6 +1,7 @@
-import { Link } from "@tanstack/react-router";
+import { Link, useRouterState } from "@tanstack/react-router";
 import type { DaemonConnectionSummary, DaemonTransport } from "../../api/transport";
 import AccessTokens from "./AccessTokens";
+import AcpClientsManager from "./AcpClientsManager";
 import AgentsSettings from "./AgentsSettings";
 import DaemonSettings from "./DaemonSettings";
 import OverviewDoctor from "./OverviewDoctor";
@@ -13,6 +14,7 @@ export type SettingsSection =
   | "overview"
   | "setup"
   | "providers"
+  | "acp"
   | "agents"
   | "daemon"
   | "secrets"
@@ -31,6 +33,12 @@ export default function Settings({ daemonId, transport, daemons, section = "over
   const admin = daemon?.info?.caller_role === "admin";
   const browser = daemon?.kind === "browser_origin" && !("__TAURI_INTERNALS__" in window);
   const search = { daemon: daemon?.kind === "browser_origin" ? undefined : daemonId };
+  const preselectAcpId = useRouterState({
+    select: (state) => {
+      const val = (state.location.search as Record<string, unknown> | undefined)?.acp;
+      return typeof val === "string" && val.trim() ? val.trim() : undefined;
+    },
+  });
 
   return (
     <div className="workspace">
@@ -45,6 +53,7 @@ export default function Settings({ daemonId, transport, daemons, section = "over
         <Link className="button button-ghost" to="/settings/overview" search={search} data-active={section === "overview"}>Overview &amp; doctor</Link>
         <Link className="button button-ghost" to="/settings/setup" search={search} data-active={section === "setup"}>Setup wizard</Link>
         <Link className="button button-ghost" to="/settings/providers" search={search} data-active={section === "providers"}>Providers &amp; models</Link>
+        <Link className="button button-ghost" to="/settings/acp" search={search} data-active={section === "acp"}>ACP clients</Link>
         <Link className="button button-ghost" to="/settings/agents" search={search} data-active={section === "agents"}>Agents &amp; repos</Link>
         <Link className="button button-ghost" to="/settings/daemon" search={search} data-active={section === "daemon"}>Daemon &amp; network</Link>
         <Link className="button button-ghost" to="/settings/secrets" search={search} data-active={section === "secrets"}>Secrets vault</Link>
@@ -57,7 +66,16 @@ export default function Settings({ daemonId, transport, daemons, section = "over
         <SetupWizard key={`${daemonId}:setup`} daemonId={daemonId} transport={transport} admin={admin} search={search} />
       )}
       {section === "providers" && (
-        <ProvidersSettings key={`${daemonId}:providers:${admin}`} daemonId={daemonId} transport={transport} admin={admin} />
+        <ProvidersSettings
+          key={`${daemonId}:providers:${admin}`}
+          daemonId={daemonId}
+          transport={transport}
+          admin={admin}
+          initialAcpClientId={preselectAcpId}
+        />
+      )}
+      {section === "acp" && (
+        <AcpClientsManager key={`${daemonId}:acp:${admin}`} daemonId={daemonId} transport={transport} admin={admin} search={search} />
       )}
       {section === "agents" && (
         <AgentsSettings key={`${daemonId}:agents:${admin}`} daemonId={daemonId} transport={transport} admin={admin} />

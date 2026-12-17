@@ -228,6 +228,80 @@
   margin-top: 0.4rem;
 }
 
+.acp-picker {
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+}
+
+.acp-client-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(13.5rem, 1fr));
+  gap: 0.55rem;
+}
+
+.acp-client-option {
+  display: grid;
+  gap: 0.25rem;
+  text-align: left;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: inherit;
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.acp-client-option:hover {
+  border-color: var(--accent, var(--border));
+}
+
+.acp-client-option.is-selected {
+  border-color: var(--accent, currentColor);
+  background: color-mix(in srgb, var(--accent, currentColor) 12%, var(--surface));
+}
+
+.acp-client-option-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.acp-client-option-sub {
+  font-size: 0.8rem;
+}
+
+.acp-picker-note {
+  margin: 0;
+  font-size: 0.84rem;
+}
+
+.acp-empty-notice {
+  margin: 0;
+}
+
+.acp-search-input {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.acp-search-input input {
+  flex: 1;
+  min-width: 0;
+}
+
+.acp-feedback-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
 @media (max-width: 640px) {
   .settings-check-row {
     grid-template-columns: auto 1fr;

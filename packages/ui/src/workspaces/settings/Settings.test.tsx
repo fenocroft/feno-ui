@@ -10,7 +10,7 @@ type RequestArgs = Parameters<DaemonTransport["request"]>;
 
 function mountSettings(
   requestImpl: (...args: RequestArgs) => unknown,
-  section: "overview" | "setup" | "providers" | "agents" | "daemon" | "secrets" | "tokens",
+  section: "overview" | "setup" | "providers" | "acp" | "agents" | "daemon" | "secrets" | "tokens",
   kind: DaemonConnectionSummary["kind"] = "browser_origin",
   role: "admin" | "viewer" = "admin",
 ) {
@@ -31,7 +31,7 @@ function mountSettings(
   };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const root = createRootRoute();
-  const routeTree = root.addChildren((["overview", "setup", "providers", "agents", "daemon", "secrets", "tokens"] as const).map((page) => createRoute({
+  const routeTree = root.addChildren((["overview", "setup", "providers", "acp", "agents", "daemon", "secrets", "tokens"] as const).map((page) => createRoute({
     getParentRoute: () => root,
     path: `/settings/${page}`,
     component: () => <Settings daemonId={daemon.id} transport={transport} daemons={[daemon]} section={page} />,
@@ -281,7 +281,7 @@ describe("Daemon settings", () => {
     );
   });
 
-  it("installs an ACP adapter from the official registry and populates the provider form", async () => {
+  it("installs an ACP adapter from the dedicated installer screen and populates the provider form", async () => {
     const baseConfig = {
       daemon: {
         config_path: "/home/u/.config/feno/fenod.toml",
@@ -305,6 +305,7 @@ describe("Daemon settings", () => {
       supervised: true,
     };
 
+    let installed = false;
     const { request } = mountSettings((_daemon, method, path) => {
       if (path === "/v1/config") return baseConfig;
       if (path === "/v1/acp/registry") {
@@ -319,7 +320,11 @@ describe("Daemon settings", () => {
               version: "0.25.0",
               description: "ACP adapter for Claude Code",
               supported_methods: ["binary", "npx"],
-              installed: false,
+              installed,
+              installed_method: installed ? "binary" : undefined,
+              installed_command: installed
+                ? "/home/u/.local/share/feno/acp/claude-acp/0.25.0/claude-agent-acp"
+                : undefined,
               installed_args: [],
               preset_hint: {
                 api_key_env: "ANTHROPIC_API_KEY",
@@ -334,6 +339,7 @@ describe("Daemon settings", () => {
         };
       }
       if (method === "POST" && path === "/v1/acp/registry/claude-acp/install") {
+        installed = true;
         return {
           id: "claude-acp",
           name: "Claude Agent",
@@ -365,7 +371,13 @@ describe("Daemon settings", () => {
     await screen.findByText("AI model providers");
     await user.selectOptions(screen.getByLabelText("Protocol"), "acp");
 
+    // Inline registry catalog should not be embedded in the provider form.
+    expect(screen.queryByLabelText("Search ACP clients")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Install ACP clients/i }));
+    expect(await screen.findByText("Install & manage ACP clients")).toBeInTheDocument();
     expect(await screen.findByText("Claude Agent")).toBeInTheDocument();
+
     await user.click(screen.getByRole("button", { name: /Install adapter/i }));
 
     await waitFor(() =>
@@ -376,13 +388,16 @@ describe("Daemon settings", () => {
         { method: "auto" },
       ),
     );
+
+    await user.click(await screen.findByRole("button", { name: /Use in provider form Claude Agent/i }));
+    expect(await screen.findByText("AI model providers")).toBeInTheDocument();
     expect(screen.getByLabelText("ACP command")).toHaveValue(
       "/home/u/.local/share/feno/acp/claude-acp/0.25.0/claude-agent-acp",
     );
     expect(screen.getByLabelText("Provider ID")).toHaveValue("claude_acp");
   });
 
-  it("supports Custom ACP (stdio) preset in SetupWizard with registry collapsed by default", async () => {
+  it("unifies ACP under one preset in SetupWizard, auto-populates detected clients, and supports custom CLI", async () => {
     const emptyConfig = {
       daemon: {
         config_path: "/home/u/.config/feno/fenod.toml",
@@ -411,6 +426,78 @@ describe("Daemon settings", () => {
         return { ok: true, recommended_croft_kind: "native", checks: [{ name: "native_sandbox", status: "ok", detail: "bwrap ready" }] };
       }
       if (path === "/v1/config") return emptyConfig;
+      if (path === "/v1/acp/registry") {
+        return {
+          version: "1.0.0",
+          source: "cache",
+          fetched_at_ms: 1700000000000,
+          agents: [
+            {
+              id: "claude-acp",
+              name: "Claude Agent",
+              version: "0.25.0",
+              description: "ACP adapter for Claude Code",
+              supported_methods: ["binary"],
+              installed: true,
+              installed_version: "0.25.0",
+              installed_method: "binary",
+              installed_command: "/home/u/.local/share/feno/acp/claude-acp/0.25.0/claude-agent-acp",
+              installed_args: [],
+              preset_hint: {
+                api_key_env: "ANTHROPIC_API_KEY",
+                upstream_url: "https://api.anthropic.com",
+                upstream_auth_header: "x-api-key",
+                upstream_env_url_var: "ANTHROPIC_BASE_URL",
+                upstream_env_key_var: "ANTHROPIC_API_KEY",
+                config_host_path: "~/.claude",
+              },
+            },
+            {
+              id: "antigravity-acp",
+              name: "Antigravity",
+              version: "1.0.0",
+              description: "Google Antigravity CLI with ACP support",
+              supported_methods: ["binary"],
+              installed: false,
+              installed_args: [],
+              on_path_command: "/home/u/bin/Antigravity/antigravity",
+              default_command: "antigravity",
+              default_args: ["acp", "--process-per-session"],
+              default_env: {},
+            },
+            {
+              id: "gemini",
+              name: "Gemini CLI",
+              version: "0.3.0",
+              description: "Google Gemini CLI",
+              supported_methods: ["npx"],
+              installed: false,
+              installed_args: [],
+              on_path_command: "/usr/bin/gemini",
+              default_command: "gemini-cli",
+              default_args: ["--acp"],
+              default_env: {},
+              preset_hint: {
+                api_key_env: "GEMINI_API_KEY",
+                upstream_url: "https://generativelanguage.googleapis.com",
+                upstream_auth_header: "x-goog-api-key",
+                upstream_env_url_var: "GOOGLE_GEMINI_BASE_URL",
+                upstream_env_key_var: "GEMINI_API_KEY",
+                config_host_path: "~/.gemini",
+              },
+            },
+            {
+              id: "amp-acp",
+              name: "Amp",
+              version: "0.13.0",
+              description: "Not installed adapter",
+              supported_methods: ["binary"],
+              installed: false,
+              installed_args: [],
+            },
+          ],
+        };
+      }
       if (method === "PUT") return { ...emptyConfig, setup_needed: false };
       return {};
     }, "setup");
@@ -418,13 +505,41 @@ describe("Daemon settings", () => {
     const user = userEvent.setup();
     await screen.findByText("bwrap ready");
     await user.click(screen.getByRole("button", { name: "Continue to AI provider" }));
-    await user.click(screen.getByRole("button", { name: "Custom ACP (stdio)" }));
 
-    // Registry starts collapsed so custom command entry is immediate.
-    expect(
-      screen.getByRole("button", { name: /Official ACP Registry \(optional\)/i }),
-    ).toHaveAttribute("aria-expanded", "false");
+    // Simplified provider preset bar: only one ACP option instead of 6 separate ACP buttons.
+    expect(screen.queryByRole("button", { name: "Claude Code (ACP)" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Gemini CLI (ACP)" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "ACP Agent" }));
 
+    // Only detected clients are shown; uninstalled registry entries stay out of onboarding.
+    expect(await screen.findByRole("button", { name: /Claude Agent/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Gemini CLI/i })).toBeInTheDocument();
+    expect(screen.queryByText("Amp")).not.toBeInTheDocument();
+
+    // First detected client auto-populates the form immediately.
+    await waitFor(() => {
+      expect(screen.getByLabelText("Provider ID")).toHaveValue("claude_acp");
+      expect(screen.getByLabelText("ACP command")).toHaveValue(
+        "/home/u/.local/share/feno/acp/claude-acp/0.25.0/claude-agent-acp",
+      );
+      expect(screen.getByLabelText(/API key secret name/i)).toHaveValue("ANTHROPIC_API_KEY");
+    });
+
+    // Selecting Antigravity populates executable and registry-declared args directly from distribution metadata.
+    await user.click(screen.getByRole("button", { name: /Antigravity/i }));
+    expect(screen.getByLabelText("Provider ID")).toHaveValue("antigravity_acp");
+    expect(screen.getByLabelText("ACP command")).toHaveValue("/home/u/bin/Antigravity/antigravity");
+    expect(screen.getByLabelText("Arguments (space-separated)")).toHaveValue("acp --process-per-session");
+
+    // Selecting another detected client repopulates all fields including default CLI args.
+    await user.click(screen.getByRole("button", { name: /Gemini CLI/i }));
+    expect(screen.getByLabelText("Provider ID")).toHaveValue("gemini");
+    expect(screen.getByLabelText("ACP command")).toHaveValue("/usr/bin/gemini");
+    expect(screen.getByLabelText("Arguments (space-separated)")).toHaveValue("--acp");
+    expect(screen.getByLabelText(/API key secret name/i)).toHaveValue("GEMINI_API_KEY");
+
+    // Switching to Custom local CLI clears command/args for manual entry.
+    await user.click(screen.getByRole("button", { name: /Custom local CLI/i }));
     await user.clear(screen.getByLabelText("Provider ID"));
     await user.type(screen.getByLabelText("Provider ID"), "agy");
     await user.type(screen.getByLabelText("ACP command"), "agy");
@@ -446,6 +561,47 @@ describe("Daemon settings", () => {
           }),
         }),
       ),
+    );
+  });
+
+  it("exposes a dedicated ACP clients settings screen for installing and managing adapters", async () => {
+    mountSettings((_daemon, _method, path) => {
+      if (path === "/v1/acp/registry") {
+        return {
+          version: "1.0.0",
+          source: "cache",
+          fetched_at_ms: 1700000000000,
+          agents: [
+            {
+              id: "opencode",
+              name: "OpenCode",
+              version: "1.0.0",
+              description: "OpenCode ACP CLI",
+              supported_methods: ["binary"],
+              installed: false,
+              installed_args: [],
+              on_path_command: "/usr/bin/opencode",
+            },
+            {
+              id: "amp-acp",
+              name: "Amp",
+              version: "0.13.0",
+              description: "ACP wrapper for Amp",
+              supported_methods: ["binary"],
+              installed: false,
+              installed_args: [],
+            },
+          ],
+        };
+      }
+      return {};
+    }, "acp");
+
+    expect(await screen.findByText("Install & manage ACP clients")).toBeInTheDocument();
+    expect(await screen.findByText("Detected on this host (1)")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Configure as provider" })).toHaveAttribute(
+      "href",
+      "/settings/providers?acp=opencode",
     );
   });
 

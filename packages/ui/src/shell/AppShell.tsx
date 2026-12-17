@@ -54,9 +54,10 @@ const rootRoute = createRootRouteWithContext<{
   transport: DaemonTransport;
   takePairingToken?: () => string | undefined;
 }>()({
-  validateSearch: (search: Record<string, unknown>): { daemon?: string; id?: string } => ({
+  validateSearch: (search: Record<string, unknown>): { daemon?: string; id?: string; acp?: string } => ({
     daemon: typeof search.daemon === "string" ? search.daemon : undefined,
     id: typeof search.id === "string" ? search.id : undefined,
+    acp: typeof search.acp === "string" ? search.acp : undefined,
   }),
   component: RootView,
   notFoundComponent: () => (
@@ -127,6 +128,11 @@ const providersRoute = createRoute({
   path: "/settings/providers",
   component: () => <Workspace name="/settings" section="providers" />,
 });
+const acpClientsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/settings/acp",
+  component: () => <Workspace name="/settings" section="acp" />,
+});
 const agentsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings/agents",
@@ -151,7 +157,7 @@ const tokensRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   indexRoute, approvalRoute, runsRoute, runRoute, consoleRoute, skillsRoute,
   routinesRoute, pluginRoute, settingsRoute, overviewRoute, setupRoute,
-  providersRoute, agentsRoute, daemonSettingsRoute, secretsRoute, tokensRoute,
+  providersRoute, acpClientsRoute, agentsRoute, daemonSettingsRoute, secretsRoute, tokensRoute,
 ]);
 
 function makeRouter(transport: DaemonTransport, takePairingToken?: () => string | undefined, history?: RouterHistory) {

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, Plus, RefreshCw, TestTube2, Trash2 } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import type {
   AcpConfigMount,
   AcpProviderDto,
@@ -14,7 +14,14 @@ import type {
 } from "../../api/feno-api-types";
 import { daemonListKey } from "../../api/sse-sync";
 import type { DaemonTransport } from "../../api/transport";
-import AcpRegistryBrowser, { type SelectedRegistryAgent } from "./AcpRegistryBrowser";
+import AcpClientsManager from "./AcpClientsManager";
+import {
+  resolveAcpClientConfig,
+  useAcpRegistry,
+  type AcpAuthMode,
+  type ResolvedAcpClientConfig,
+} from "./acpClients";
+import DetectedAcpClientPicker, { type AcpSelectionKey } from "./DetectedAcpClientPicker";
 import {
   DiscoveredModelsCatalog,
   ModelCombobox,
@@ -28,9 +35,8 @@ interface Props {
   daemonId: string;
   transport: DaemonTransport;
   admin: boolean;
+  initialAcpClientId?: string;
 }
-
-type AcpAuthMode = "croft_proxy" | "croft_mount" | "host";
 
 function splitList(raw: string): string[] {
   return raw
@@ -56,7 +62,7 @@ function postureBadge(acp: AcpProviderDto): { label: string; cls: string } {
   return { label: "host · advisory policy", cls: "badge-warn" };
 }
 
-export default function ProvidersSettings({ daemonId, transport, admin }: Props) {
+export default function ProvidersSettings({ daemonId, transport, admin, initialAcpClientId }: Props) {
   const queryClient = useQueryClient();
   const config = useQuery({
     queryKey: [daemonId, "config"],
@@ -65,7 +71,7 @@ export default function ProvidersSettings({ daemonId, transport, admin }: Props)
 
   // Provider form state
   const [provId, setProvId] = useState("");
-  const [protocol, setProtocol] = useState("openai_chat");
+  const [protocol, setProtocol] = useState(initialAcpClientId ? "acp" : "openai_chat");
   const [baseUrl, setBaseUrl] = useState("http://127.0.0.1:11434/v1");
   const [apiKeyEnv, setApiKeyEnv] = useState("");
   const [apiKey, setApiKey] = useState("");
@@ -75,6 +81,8 @@ export default function ProvidersSettings({ daemonId, transport, admin }: Props)
   // ACP-specific form state
   const [acpTransport, setAcpTransport] = useState<AcpTransportKind>("stdio");
   const [acpAuthMode, setAcpAuthMode] = useState<AcpAuthMode>("croft_proxy");
+  const [acpSelection, setAcpSelection] = useState<AcpSelectionKey>("");
+  const [acpInstallerOpen, setAcpInstallerOpen] = useState(false);
   const [acpCommand, setAcpCommand] = useState("claude-agent-acp");
   const [acpArgs, setAcpArgs] = useState("");
   const [acpEnvPassthrough, setAcpEnvPassthrough] = useState("PATH, HOME, XDG_CONFIG_HOME");
@@ -85,9 +93,11 @@ export default function ProvidersSettings({ daemonId, transport, admin }: Props)
   const [acpAllowCredsAck, setAcpAllowCredsAck] = useState(false);
   const [acpUpstreamUrl, setAcpUpstreamUrl] = useState("https://api.anthropic.com");
   const [acpUpstreamAuthHeader, setAcpUpstreamAuthHeader] = useState("x-api-key");
+  const [acpUpstreamAuthPrefix, setAcpUpstreamAuthPrefix] = useState("");
   const [acpUpstreamEnvUrlVar, setAcpUpstreamEnvUrlVar] = useState("ANTHROPIC_BASE_URL");
   const [acpUpstreamEnvKeyVar, setAcpUpstreamEnvKeyVar] = useState("ANTHROPIC_API_KEY");
   const [acpExposeMcpBridge, setAcpExposeMcpBridge] = useState(true);
+  const [acpNotes, setAcpNotes] = useState<string>();
 
   const [provFeedback, setProvFeedback] = useState<{ text: string; error?: boolean }>();
   const [provBusy, setProvBusy] = useState(false);
@@ -128,6 +138,7 @@ export default function ProvidersSettings({ daemonId, transport, admin }: Props)
     setCacheBreakpoints(p.enable_explicit_cache_breakpoints);
     if (p.acp) {
       setAcpTransport(p.acp.transport);
+      setAcpSelection(p.acp.transport === "stdio" ? "custom" : "remote");
       setAcpCommand(p.acp.command ?? "");
       setAcpArgs(p.acp.args.join(" "));
       setAcpEnvPassthrough(p.acp.env_passthrough.join(", "));
@@ -135,8 +146,10 @@ export default function ProvidersSettings({ daemonId, transport, admin }: Props)
       setAcpExposeMcpBridge(p.acp.expose_mcp_bridge ?? p.acp.transport === "stdio");
       setAcpUpstreamUrl(p.acp.upstream_url ?? "");
       setAcpUpstreamAuthHeader(p.acp.upstream_auth_header ?? "");
+      setAcpUpstreamAuthPrefix(p.acp.upstream_auth_prefix ?? "");
       setAcpUpstreamEnvUrlVar(p.acp.upstream_env_url_var ?? "");
       setAcpUpstreamEnvKeyVar(p.acp.upstream_env_key_var ?? "");
+      setAcpNotes(undefined);
       const firstMount = p.acp.config_mounts[0];
       if (firstMount) {
         setAcpConfigHostPath(firstMount.host_path);
@@ -156,38 +169,74 @@ export default function ProvidersSettings({ daemonId, transport, admin }: Props)
     setProvFeedback(undefined);
   }
 
-  function applyRegistrySelection(sel: SelectedRegistryAgent) {
-    setProvId(sel.providerId);
+  const applyAcpClient = useCallback((client: ResolvedAcpClientConfig) => {
+    setProvId(client.providerId);
     setProtocol("acp");
+    setAcpSelection(client.agentId);
     setAcpTransport("stdio");
-    setAcpCommand(sel.command);
-    setAcpArgs(sel.args.join(" "));
-    const hint = sel.presetHint;
-    if (hint?.upstream_url) {
-      setAcpAuthMode("croft_proxy");
-      setApiKeyEnv(hint.api_key_env ?? "");
-      setAcpUpstreamUrl(hint.upstream_url);
-      setAcpUpstreamAuthHeader(hint.upstream_auth_header ?? "");
-      setAcpUpstreamEnvUrlVar(hint.upstream_env_url_var ?? "");
-      setAcpUpstreamEnvKeyVar(hint.upstream_env_key_var ?? "");
-    } else {
-      setAcpAuthMode("croft_proxy");
-      setApiKeyEnv(hint?.api_key_env ?? "");
-      setAcpUpstreamUrl("");
-      setAcpUpstreamAuthHeader("");
-      setAcpUpstreamEnvUrlVar("");
-      setAcpUpstreamEnvKeyVar("");
-    }
-    if (hint?.config_host_path) {
-      setAcpConfigHostPath(hint.config_host_path);
-      const base = hint.config_host_path.split("/").filter(Boolean).pop() ?? "agent";
-      setAcpConfigGuestPath(`/tmp/feno-home/${base}`);
-    }
+    setBaseUrl("");
+    setAcpCommand(client.command);
+    setAcpArgs(client.args.join(" "));
+    setAcpAuthMode(client.authMode);
+    setApiKeyEnv(client.apiKeyEnv);
+    setAcpUpstreamUrl(client.upstreamUrl);
+    setAcpUpstreamAuthHeader(client.upstreamAuthHeader);
+    setAcpUpstreamAuthPrefix(client.upstreamAuthPrefix);
+    setAcpUpstreamEnvUrlVar(client.upstreamEnvUrlVar);
+    setAcpUpstreamEnvKeyVar(client.upstreamEnvKeyVar);
+    setAcpConfigHostPath(client.configHostPath);
+    setAcpConfigGuestPath(client.configGuestPath);
+    setAcpNotes(client.notes);
     setAcpAllowCredsAck(false);
     setProbe(undefined);
     setProvFeedback({
-      text: `Loaded ${sel.name} (${sel.command}) into provider form. Click "Test connection" or "Save provider".`,
+      text: `Loaded ${client.name} (${client.command}) into provider form. Click "Test connection" or "Save provider".`,
     });
+  }, []);
+
+  const preselectRegistry = useAcpRegistry(daemonId, transport, Boolean(initialAcpClientId));
+  const appliedInitialAcpRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!initialAcpClientId || appliedInitialAcpRef.current === initialAcpClientId) return;
+    const entry = preselectRegistry.data?.agents.find((a) => a.id === initialAcpClientId);
+    if (!entry) return;
+    appliedInitialAcpRef.current = initialAcpClientId;
+    applyAcpClient(resolveAcpClientConfig(entry));
+  }, [applyAcpClient, initialAcpClientId, preselectRegistry.data?.agents]);
+
+  function applyCustomAcp() {
+    setProtocol("acp");
+    setAcpSelection("custom");
+    setAcpTransport("stdio");
+    setBaseUrl("");
+    setAcpCommand("");
+    setAcpArgs("");
+    setAcpAuthMode("croft_proxy");
+    setApiKeyEnv("");
+    setAcpUpstreamUrl("");
+    setAcpUpstreamAuthHeader("");
+    setAcpUpstreamAuthPrefix("");
+    setAcpUpstreamEnvUrlVar("");
+    setAcpUpstreamEnvKeyVar("");
+    setAcpConfigHostPath("");
+    setAcpConfigGuestPath("");
+    setAcpNotes("Enter any ACP-compatible local command and arguments (e.g. agy acp).");
+    setAcpAllowCredsAck(false);
+    setProbe(undefined);
+  }
+
+  function applyRemoteAcp() {
+    setProtocol("acp");
+    setAcpSelection("remote");
+    if (!provId.trim()) setProvId("remote_acp");
+    setAcpTransport("websocket");
+    if (!baseUrl.startsWith("ws")) setBaseUrl("wss://127.0.0.1:8787/acp");
+    setAcpCommand("");
+    setAcpArgs("");
+    setAcpAuthMode("host");
+    if (!apiKeyEnv.trim()) setApiKeyEnv("FENO_REMOTE_ACP_TOKEN");
+    setAcpNotes("Connect to a remote ACP server over WebSocket (ws:// / wss://) or Streamable HTTP+SSE.");
+    setProbe(undefined);
   }
 
   function prefillProfileFromDiscovered(providerId: string, discovered: DiscoveredModelDto) {
@@ -244,6 +293,7 @@ export default function ProvidersSettings({ daemonId, transport, admin }: Props)
       ro_mounts: isStdio && sandbox === "croft" ? splitList(acpRoMounts) : [],
       upstream_url: useProxy ? acpUpstreamUrl.trim() : undefined,
       upstream_auth_header: useProxy ? acpUpstreamAuthHeader.trim() || undefined : undefined,
+      upstream_auth_prefix: useProxy ? acpUpstreamAuthPrefix || undefined : undefined,
       upstream_env_url_var: useProxy ? acpUpstreamEnvUrlVar.trim() || undefined : undefined,
       upstream_env_key_var: useProxy ? acpUpstreamEnvKeyVar.trim() || undefined : undefined,
       expose_mcp_bridge: isStdio ? acpExposeMcpBridge : false,
@@ -390,6 +440,23 @@ export default function ProvidersSettings({ daemonId, transport, admin }: Props)
   const profileAvailability = discovery.query.data?.profile_availability ?? {};
   const probeModels = probeToDiscoveredModels(probe);
 
+  if (acpInstallerOpen) {
+    return (
+      <AcpClientsManager
+        daemonId={daemonId}
+        transport={transport}
+        admin={admin}
+        onBack={() => setAcpInstallerOpen(false)}
+        backLabel="Back to providers"
+        selectLabel="Use in provider form"
+        onSelectClient={(client) => {
+          applyAcpClient(client);
+          setAcpInstallerOpen(false);
+        }}
+      />
+    );
+  }
+
   return (
     <div className="stack">
       {!admin && <p className="notice">Admin access is required to edit providers and models.</p>}
@@ -409,7 +476,24 @@ export default function ProvidersSettings({ daemonId, transport, admin }: Props)
               const acpBadge = p.acp ? postureBadge(p.acp) : undefined;
               const disc = discoveryByProvider.get(p.id);
               const modelsOpen = expandedProviderModels === p.id;
-              return (
+              if (acpInstallerOpen) {
+    return (
+      <AcpClientsManager
+        daemonId={daemonId}
+        transport={transport}
+        admin={admin}
+        onBack={() => setAcpInstallerOpen(false)}
+        backLabel="Back to providers"
+        selectLabel="Use in provider form"
+        onSelectClient={(client) => {
+          applyAcpClient(client);
+          setAcpInstallerOpen(false);
+        }}
+      />
+    );
+  }
+
+  return (
                 <div key={p.id} className="stack">
                   <article className="settings-list-row">
                     <div>
@@ -522,12 +606,16 @@ export default function ProvidersSettings({ daemonId, transport, admin }: Props)
         {admin && (
           <form className="stack settings-subform" onSubmit={saveProvider}>
             <h3>Add or update provider</h3>
-            {isAcpStdio && (
-              <AcpRegistryBrowser
+            {isAcp && (
+              <DetectedAcpClientPicker
                 daemonId={daemonId}
                 transport={transport}
-                admin={admin}
-                onSelect={applyRegistrySelection}
+                selectedKey={acpSelection}
+                onSelectClient={applyAcpClient}
+                onSelectCustom={applyCustomAcp}
+                onSelectRemote={applyRemoteAcp}
+                onOpenInstaller={() => setAcpInstallerOpen(true)}
+                activeNotes={acpNotes}
               />
             )}
             <div className="settings-grid">
@@ -749,7 +837,24 @@ export default function ProvidersSettings({ daemonId, transport, admin }: Props)
           <div className="settings-list">
             {models.map((m) => {
               const availability = profileAvailability[m.id];
-              return (
+              if (acpInstallerOpen) {
+    return (
+      <AcpClientsManager
+        daemonId={daemonId}
+        transport={transport}
+        admin={admin}
+        onBack={() => setAcpInstallerOpen(false)}
+        backLabel="Back to providers"
+        selectLabel="Use in provider form"
+        onSelectClient={(client) => {
+          applyAcpClient(client);
+          setAcpInstallerOpen(false);
+        }}
+      />
+    );
+  }
+
+  return (
                 <article key={m.id} className="settings-list-row">
                   <div>
                     <div className="cluster">
